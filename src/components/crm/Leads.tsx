@@ -9,20 +9,25 @@ import {
   Plus,
   Search,
   SlidersHorizontal,
+  Sparkles,
+  Trash2,
   Upload,
 } from 'lucide-react';
+import { toast } from 'sonner';
 import { localDateKey } from '../../lib/crm/availability';
 import { useCrm } from '../../lib/crm/CrmContext';
+import { clearAllInvestors } from '../../lib/crm/db';
 import { computeLeadMeta } from '../../lib/crm/leads';
 import { dateLabel, money, type RecordData } from '../../lib/crm/model';
-import { Button, Empty, EntityMark, Loading, PageTitle, Pager, Status } from './Common';
+import { Button, ConfirmDialog, Empty, EntityMark, Loading, PageTitle, Pager, Status, WorkspaceTabs } from './Common';
+import { DataCleanupModal } from './DataCleanupModal';
 import { EditorModal } from './EditorModal';
 import { ImportModal } from './ImportModal';
 
 type LeadListView = 'all' | 'mine' | 'no_activity' | 'unfollowed' | 'hot';
 
 export function Leads() {
-  const { access, data, loading, navigate, authorName } = useCrm();
+  const { access, data, loading, navigate, authorName, refreshTables } = useCrm();
 
   const [listView, setListView] = useState<LeadListView>('all');
   const [search, setSearch] = useState('');
@@ -35,6 +40,39 @@ export function Leads() {
   const [page, setPage] = useState(0);
   const [creating, setCreating] = useState<RecordData | null | false>(false);
   const [importOpen, setImportOpen] = useState(false);
+  const [cleanupOpen, setCleanupOpen] = useState(false);
+  const [clearOpen, setClearOpen] = useState(false);
+  const [clearingBusy, setClearingBusy] = useState(false);
+
+  async function confirmClearAllLeads() {
+    setClearingBusy(true);
+    try {
+      const res = await clearAllInvestors(access);
+      await refreshTables([
+        'investors',
+        'contacts',
+        'brand_investors',
+        'opportunities',
+        'notes',
+        'tasks',
+        'calls',
+        'meetings',
+        'conversations',
+        'messages',
+        'message_attachments',
+        'audit_logs',
+      ]);
+      setClearOpen(false);
+      setPage(0);
+      toast.success(
+        `Se eliminaron ${res.deletedInvestors} contactos / leads${res.deletedRelated ? ` y ${res.deletedRelated} registros vinculados` : ''}. Ya podés subir el Excel desde 0.`,
+      );
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'No se pudieron vaciar los contactos.');
+    } finally {
+      setClearingBusy(false);
+    }
+  }
 
   const stages = useMemo(
     () => data.stages.filter((s) => s.kind === 'investor'),
@@ -193,11 +231,21 @@ export function Leads() {
   return (
     <>
       <PageTitle
-        eyebrow="CONTACTOS Y LEADS · HUBSPOT / PIPEDRIVE"
+        eyebrow="CONTACTOS Y LEADS"
         title="Contactos y Leads"
         description="Vistas de lista inteligentes, semáforo de próxima actividad, capital disponible y negocios vinculados."
         actions={
           <>
+            {data.investors.length > 0 && (
+              <Button variant="outline" onClick={() => setClearOpen(true)}>
+                <Trash2 size={16} />
+                Vaciar leads
+              </Button>
+            )}
+            <Button variant="outline" onClick={() => setCleanupOpen(true)}>
+              <Sparkles size={16} />
+              Organizar datos
+            </Button>
             <Button variant="outline" onClick={() => setImportOpen(true)}>
               <Upload size={16} />
               Importar Excel / CSV
@@ -208,6 +256,16 @@ export function Leads() {
             </Button>
           </>
         }
+      />
+
+      <WorkspaceTabs
+        activePath="/leads"
+        onNavigate={navigate}
+        items={[
+          { path: '/leads', label: 'Contactos y Leads' },
+          { path: '/inversores', label: 'Ventas · Inversores' },
+          { path: '/oportunidades', label: 'Negocios · Pipeline' },
+        ]}
       />
 
       {/* SOLAPAS ARRIBA: Vistas de lista estilo HubSpot / Salesforce */}
@@ -539,6 +597,25 @@ export function Leads() {
         table="investors"
         open={importOpen}
         onClose={() => setImportOpen(false)}
+      />
+
+      <DataCleanupModal
+        table="investors"
+        open={cleanupOpen}
+        onClose={() => setCleanupOpen(false)}
+      />
+
+      <ConfirmDialog
+        open={clearOpen}
+        onClose={() => {
+          if (!clearingBusy) setClearOpen(false);
+        }}
+        onConfirm={() => void confirmClearAllLeads()}
+        title={`¿Vaciar todos los contactos / leads (${data.investors.length})?`}
+        description="Se eliminarán todos los contactos/leads cargados y sus oportunidades, notas o tareas exclusivas para que puedas reimportar tu Excel limpio desde 0. Las Marcas y configuraciones no se verán afectadas."
+        confirmLabel="Sí, borrar todos los leads"
+        destructive
+        busy={clearingBusy}
       />
     </>
   );

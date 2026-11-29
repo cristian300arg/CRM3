@@ -117,6 +117,88 @@ export async function compressImageToDataUrl(
   };
 }
 
+export const MAX_AVATAR_DATA_URL_CHARS = 180_000;
+
+export async function readAvatarSourceDataUrl(file: File): Promise<string> {
+  const mime = (file.type || '').toLowerCase();
+  const ext = (file.name || '').toLowerCase().split('.').pop() || '';
+  const isSupportedImage =
+    ['image/jpeg', 'image/jpg', 'image/png', 'image/webp', 'image/gif', 'image/bmp'].includes(mime) ||
+    ['jpg', 'jpeg', 'png', 'webp', 'gif', 'bmp'].includes(ext);
+
+  if (!isSupportedImage) {
+    throw new Error('Seleccioná una imagen válida en formato JPG, PNG o WebP.');
+  }
+  if (file.size > 15 * 1024 * 1024) {
+    throw new Error('La imagen supera los 15 MB permitidos.');
+  }
+  return blobToDataUrl(file);
+}
+
+export async function renderAvatarDataUrl(
+  sourceDataUrl: string,
+  options?: {
+    zoom?: number;
+    offsetX?: number;
+    offsetY?: number;
+    rotationDeg?: number;
+  },
+): Promise<string> {
+  const img = await loadImageElement(sourceDataUrl);
+  const naturalW = img.naturalWidth || img.width || 256;
+  const naturalH = img.naturalHeight || img.height || 256;
+
+  const zoom = Math.min(3, Math.max(1, options?.zoom ?? 1));
+  const offsetX = Math.min(1, Math.max(-1, options?.offsetX ?? 0));
+  const offsetY = Math.min(1, Math.max(-1, options?.offsetY ?? 0));
+  const rotationDeg = ((options?.rotationDeg ?? 0) % 360 + 360) % 360;
+  const quarterTurns = Math.round(rotationDeg / 90) % 4;
+  const rotatedDims = quarterTurns % 2 === 1;
+  const effW = rotatedDims ? naturalH : naturalW;
+  const effH = rotatedDims ? naturalW : naturalH;
+
+  const canvas = document.createElement('canvas');
+  const ctx = canvas.getContext('2d');
+  if (!ctx) {
+    throw new Error('Tu navegador no permite procesar imágenes.');
+  }
+
+  for (const outSize of [256, 192, 144]) {
+    canvas.width = outSize;
+    canvas.height = outSize;
+    ctx.clearRect(0, 0, outSize, outSize);
+    ctx.fillStyle = '#080808';
+    ctx.fillRect(0, 0, outSize, outSize);
+
+    // Base scale covers the square cleanly
+    const coverScale = Math.max(outSize / effW, outSize / effH);
+    const drawScale = coverScale * zoom;
+    const drawnW = effW * drawScale;
+    const drawnH = effH * drawScale;
+    const maxPanX = Math.max(0, (drawnW - outSize) / 2);
+    const maxPanY = Math.max(0, (drawnH - outSize) / 2);
+
+    ctx.save();
+    ctx.translate(outSize / 2 + offsetX * maxPanX, outSize / 2 + offsetY * maxPanY);
+    ctx.rotate((quarterTurns * Math.PI) / 2);
+    ctx.scale(drawScale, drawScale);
+    ctx.drawImage(img, -naturalW / 2, -naturalH / 2, naturalW, naturalH);
+    ctx.restore();
+
+    for (const quality of [0.86, 0.72, 0.56]) {
+      const candidate = canvas.toDataURL('image/jpeg', quality);
+      if (
+        candidate.length <= MAX_AVATAR_DATA_URL_CHARS &&
+        /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(candidate)
+      ) {
+        return candidate;
+      }
+    }
+  }
+
+  throw new Error('No se pudo comprimir la foto al tamaño máximo permitido.');
+}
+
 export async function prepareUploadAttachment(file: File): Promise<PendingAttachment> {
   const fileName = (file.name || 'archivo').trim().slice(0, 255);
   const rawMime = (file.type || 'application/octet-stream').trim().slice(0, 120);

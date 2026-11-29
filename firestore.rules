@@ -117,7 +117,7 @@ service cloud.firestore {
 
     function isValidProfile(data) {
       return data.keys().hasAll(['uid', 'email', 'display_name', 'role', 'member_emails', 'created_at', 'updated_at'])
-        && data.keys().hasOnly(['uid', 'email', 'display_name', 'role', 'default_area', 'whatsapp_number', 'instagram_handle', 'member_emails', 'created_at', 'updated_at'])
+        && data.keys().hasOnly(['uid', 'email', 'display_name', 'role', 'default_area', 'whatsapp_number', 'instagram_handle', 'avatar_url', 'member_emails', 'created_at', 'updated_at'])
         && isValidId(data.uid)
         && data.email is string && data.email.size() >= 5 && data.email.size() <= 200
         && data.display_name is string && data.display_name.size() >= 1 && data.display_name.size() <= 120
@@ -125,6 +125,7 @@ service cloud.firestore {
         && (!('default_area' in data) || data.default_area in ['formato', 'ventas'])
         && (!('whatsapp_number' in data) || (data.whatsapp_number is string && data.whatsapp_number.size() <= 40))
         && (!('instagram_handle' in data) || (data.instagram_handle is string && data.instagram_handle.size() <= 100))
+        && (!('avatar_url' in data) || data.avatar_url == null || (data.avatar_url is string && data.avatar_url.size() <= 200000 && (data.avatar_url == '' || data.avatar_url.matches('^data:image/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$') || data.avatar_url.matches('^https://.*'))))
         && isValidMemberEmails(data.member_emails)
         && data.created_at is timestamp
         && data.updated_at is timestamp;
@@ -465,12 +466,12 @@ service cloud.firestore {
         && isCrmMember()
         && isValidProfile(incoming())
         && incoming().uid == existing().uid
-        && incoming().email == existing().email
+        && (incoming().email == existing().email || (uid == request.auth.uid && incoming().email == userEmail()))
         && incoming().created_at == existing().created_at
         && incoming().updated_at == request.time
         && (
-          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['display_name', 'role', 'default_area', 'whatsapp_number', 'instagram_handle', 'member_emails', 'updated_at']))
-          || (uid == request.auth.uid && incoming().role == existing().role && incoming().diff(existing()).affectedKeys().hasOnly(['display_name', 'default_area', 'whatsapp_number', 'instagram_handle', 'member_emails', 'updated_at']))
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'display_name', 'role', 'default_area', 'whatsapp_number', 'instagram_handle', 'avatar_url', 'member_emails', 'updated_at']))
+          || (uid == request.auth.uid && incoming().role == existing().role && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'display_name', 'default_area', 'whatsapp_number', 'instagram_handle', 'avatar_url', 'member_emails', 'updated_at']))
         );
       allow delete: if false;
     }
@@ -772,11 +773,11 @@ service cloud.firestore {
         && isCrmMember()
         && isValidTeamCalendar(incoming())
         && incoming().uid == existing().uid
-        && incoming().email == existing().email
+        && (incoming().email == existing().email || (uid == request.auth.uid && incoming().email == userEmail()))
         && incoming().created_at == existing().created_at
         && incoming().updated_at == request.time
         && (
-          (uid == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly(['display_name', 'busy_slots', 'window_start', 'window_end', 'synced_at', 'member_emails', 'updated_at']))
+          (uid == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'display_name', 'busy_slots', 'window_start', 'window_end', 'synced_at', 'member_emails', 'updated_at']))
           || (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['member_emails', 'updated_at']))
         );
       allow delete: if false;

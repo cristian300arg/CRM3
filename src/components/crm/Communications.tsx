@@ -37,6 +37,7 @@ import {
   type CrmArea,
   type RecordData,
 } from '../../lib/crm/model';
+import { EmailChannelIcon, InstagramBrandIcon, WhatsAppBrandIcon } from './BrandIcons';
 import { Button, ConfirmDialog, Empty, Modal, Pager } from './Common';
 import { MediaAttachmentPicker } from './MediaAttachmentPicker';
 import { mapStoredAttachments, MessageItemCard } from './MessageItemCard';
@@ -523,7 +524,13 @@ export function Communications({
                 setPage(0);
               }}
             >
-              <ch.icon size={15} />
+              {ch.id === 'whatsapp' ? (
+                <WhatsAppBrandIcon size={18} />
+              ) : ch.id === 'instagram' ? (
+                <InstagramBrandIcon size={18} />
+              ) : (
+                <EmailChannelIcon size={18} />
+              )}
               {ch.label}
             </Button>
           ))}
@@ -953,7 +960,7 @@ export function Communications({
               name="subject"
               className="field"
               required
-              placeholder={`300 ARGENTINA · Seguimiento ${entityRecord.name ?? ''}`}
+              placeholder={`GMOTIONS · Seguimiento ${entityRecord.name ?? ''}`}
             />
           </div>
 

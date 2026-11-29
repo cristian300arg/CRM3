@@ -12,13 +12,15 @@ export function Button({
   size?: 'sm' | 'md' | 'icon';
 }) {
   const base =
-    'inline-flex items-center justify-center gap-2 rounded-md font-semibold transition-colors disabled:opacity-50 disabled:pointer-events-none whitespace-nowrap';
+    'inline-flex items-center justify-center gap-2 rounded-lg font-semibold transition-all disabled:opacity-50 disabled:pointer-events-none whitespace-nowrap shrink-0';
   const variants: Record<string, string> = {
-    primary: 'bg-primary text-primary-foreground hover:opacity-90',
-    secondary: 'bg-secondary text-secondary-foreground hover:bg-muted',
-    outline: 'border border-input bg-card text-foreground hover:bg-secondary',
-    ghost: 'text-foreground hover:bg-secondary',
-    destructive: 'bg-primary text-primary-foreground hover:opacity-90',
+    primary: 'btn-gold-cta',
+    secondary: 'bg-[#1a1a1a] text-foreground border border-white/10 hover:bg-[#232323]',
+    outline:
+      'border border-white/15 bg-[#121212] text-foreground hover:border-[#D6B56D]/50 hover:bg-[#181818]',
+    ghost: 'text-foreground hover:bg-white/[0.06]',
+    destructive:
+      'bg-[#261215] text-[#fca5a5] border border-[#7f1d1d]/60 hover:bg-[#33161a]',
     link: 'text-primary hover:underline',
   };
   const sizes: Record<string, string> = {
@@ -66,7 +68,7 @@ export function Modal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 backdrop-blur-xs"
       style={{ backgroundColor: 'var(--overlay)' }}
       role="dialog"
       aria-modal="true"
@@ -85,7 +87,7 @@ export function Modal({
             type="button"
             onClick={onClose}
             aria-label="Cerrar"
-            className="p-1.5 rounded-md text-muted-foreground hover:bg-secondary hover:text-foreground"
+            className="p-1.5 rounded-lg text-muted-foreground hover:bg-white/[0.06] hover:text-foreground"
           >
             <X size={18} />
           </button>
@@ -153,7 +155,7 @@ export function Empty({
       <div className="empty-icon">
         <Inbox size={23} />
       </div>
-      <h3 className="font-semibold">{title}</h3>
+      <h3 className="font-semibold text-foreground">{title}</h3>
       {children && <p className="text-sm text-muted-foreground max-w-xs">{children}</p>}
       {action && (
         <Button variant="outline" size="sm" className="mt-3" onClick={action}>
@@ -197,7 +199,7 @@ export function Status({ value }: { value: string | undefined }) {
           : '';
   return (
     <span className="badge" data-tone={tone}>
-      <span className="size-1.5 rounded-full bg-current" />
+      <span className="size-1.5 rounded-full bg-current opacity-85" />
       {value ?? 'Sin estado'}
     </span>
   );
@@ -215,13 +217,45 @@ export function PageTitle({
   actions?: ReactNode;
 }) {
   return (
-    <div className="flex flex-wrap items-end justify-between gap-4 mb-7">
+    <div className="flex flex-wrap items-end justify-between gap-4 mb-6">
       <div>
-        <p className="eyebrow mb-2">{eyebrow}</p>
+        <p className="eyebrow mb-1.5">{eyebrow}</p>
         <h1 className="page-heading">{title}</h1>
-        <p className="text-muted-foreground text-sm mt-2">{description}</p>
+        <p className="text-muted-foreground text-sm mt-1.5">{description}</p>
       </div>
       <div className="flex flex-wrap gap-2">{actions}</div>
+    </div>
+  );
+}
+
+export function WorkspaceTabs({
+  items,
+  activePath,
+  onNavigate,
+}: {
+  items: ReadonlyArray<{ path: string; label: string }>;
+  activePath: string;
+  onNavigate: (to: string) => void;
+}) {
+  return (
+    <div className="inline-flex flex-wrap items-center gap-1 p-1 rounded-xl bg-[#121212] border border-white/10 mb-6">
+      {items.map((item) => {
+        const active = activePath === item.path;
+        return (
+          <button
+            key={item.path}
+            type="button"
+            onClick={() => onNavigate(item.path)}
+            className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all whitespace-nowrap ${
+              active
+                ? 'bg-[#D6B56D] text-[#080808] shadow-sm'
+                : 'text-muted-foreground hover:text-white hover:bg-white/[0.04]'
+            }`}
+          >
+            {item.label}
+          </button>
+        );
+      })}
     </div>
   );
 }
@@ -238,7 +272,7 @@ export function Pager({
   onChange: (page: number) => void;
 }) {
   return (
-    <div className="flex items-center justify-between p-4 border-t text-sm text-muted-foreground">
+    <div className="flex items-center justify-between p-4 border-t text-sm text-muted-foreground tabular-nums">
       <span>
         {count === 0
           ? '0 registros'
@@ -273,7 +307,7 @@ export function Pager({
 
 export function EntityMark({ name }: { name: string | undefined }) {
   return (
-    <span className="inline-flex size-9 shrink-0 items-center justify-center rounded-md bg-secondary font-semibold text-muted-foreground text-xs">
+    <span className="inline-flex size-9 shrink-0 items-center justify-center rounded-lg bg-[#1A160E] border border-[#D6B56D]/25 font-bold text-[#D6B56D] text-xs">
       {name?.slice(0, 2).toUpperCase() || <Building2 size={17} />}
     </span>
   );

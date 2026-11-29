@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import {
   CalendarDays,
+  Camera,
   Copy,
   Crown,
   Download,
@@ -23,8 +24,11 @@ import { toast } from 'sonner';
 import { GOOGLE_CALENDAR_API_CONSOLE_URL } from '../../lib/crm/calendar';
 import { useCrm } from '../../lib/crm/CrmContext';
 import {
+  checkEmailChangeEligibility,
   deleteStageRecord,
+  prepareOwnEmailChange,
   removeAuthorizedAccount,
+  rollbackPreparedEmailChange,
   saveStage,
   updateMyProfileChannels,
   upsertAuthorizedAccount,
@@ -40,11 +44,16 @@ import {
 import {
   canChangePasswordDirectly,
   changeMyPassword,
+  hasGoogleAuthProvider,
   linkMyPassword,
   provisionUserEmailPassword,
+  reauthenticateForEmailChange,
+  requestVerifyBeforeUpdateEmail,
   sendUserPasswordReset,
 } from '../../lib/firebase';
+import { InstagramBrandIcon, WhatsAppBrandIcon } from './BrandIcons';
 import { Button, ConfirmDialog, Modal, PageTitle } from './Common';
+import { ProfilePhotoModal, UserAvatar } from './ProfilePhotoModal';
 
 export function Settings() {
   const {
@@ -58,11 +67,14 @@ export function Settings() {
     refreshTables,
     myChannels,
     authorName,
+    myAvatarUrl,
     serverChannelStatus,
     connectMeta,
     disconnectMeta,
     metaSetupRequired,
   } = useCrm();
+
+  const [photoModalOpen, setPhotoModalOpen] = useState(false);
 
   const [displayName, setDisplayName] = useState(authorName(access.uid));
   const [defaultArea, setDefaultArea] = useState<CrmArea>(myChannels.defaultArea);
@@ -73,6 +85,11 @@ export function Settings() {
   const [currentPw, setCurrentPw] = useState('');
   const [newPw, setNewPw] = useState('');
   const [pwBusy, setPwBusy] = useState(false);
+
+  const [newEmail, setNewEmail] = useState('');
+  const [emailCurrentPw, setEmailCurrentPw] = useState('');
+  const [emailBusy, setEmailBusy] = useState(false);
+  const [pendingVerificationEmail, setPendingVerificationEmail] = useState('');
 
   useEffect(() => {
     setDisplayName(authorName(access.uid));
@@ -137,6 +154,33 @@ export function Settings() {
       toast.error(err instanceof Error ? err.message : 'No se pudo vincular la contraseña.');
     } finally {
       setPwBusy(false);
+    }
+  }
+
+  async function submitEmailChange(e: FormEvent) {
+    e.preventDefault();
+    setEmailBusy(true);
+    try {
+      const cleanEmail = await checkEmailChangeEligibility(access, newEmail);
+      await reauthenticateForEmailChange(emailCurrentPw);
+      const { createdAuthDocKey } = await prepareOwnEmailChange(access, cleanEmail);
+      try {
+        await requestVerifyBeforeUpdateEmail(cleanEmail);
+      } catch (err) {
+        await rollbackPreparedEmailChange(access, createdAuthDocKey);
+        throw err;
+      }
+      await refreshTables(['authorized_users', 'profiles', 'audit_logs']);
+      setPendingVerificationEmail(cleanEmail);
+      setNewEmail('');
+      setEmailCurrentPw('');
+      toast.success(
+        `Enviamos un enlace de verificación a ${cleanEmail}. Confirmalo desde tu casilla y volvé a ingresar con tu nuevo correo.`,
+      );
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'No se pudo solicitar el cambio de correo.');
+    } finally {
+      setEmailBusy(false);
     }
   }
 
@@ -291,6 +335,7 @@ export function Settings() {
 
   const stageList = data.stages.filter((s) => s.kind === stageKind);
   const hasPasswordProvider = canChangePasswordDirectly();
+  const hasGoogleProvider = hasGoogleAuthProvider();
 
   return (
     <>
@@ -307,6 +352,46 @@ export function Settings() {
           Configurá tu sector habitual y tus cuentas propias de WhatsApp Business e Instagram. Tu
           correo activo es <strong>{access.email}</strong>.
         </p>
+
+        <div className="flex flex-wrap items-center gap-4 mb-5 pb-5 border-b max-w-2xl">
+          <button
+            type="button"
+            onClick={() => setPhotoModalOpen(true)}
+            title="Cargar o editar foto de perfil"
+            aria-label="Cargar o editar foto de perfil"
+            className="group relative rounded-full focus:outline-none focus:ring-2 focus:ring-[#D6B56D]/60"
+          >
+            <UserAvatar
+              name={displayName}
+              avatarUrl={myAvatarUrl}
+              sizeClass="size-16"
+              textClass="text-base"
+              showOnline
+              onlineDotClass="size-3"
+            />
+            <span className="pointer-events-none absolute inset-0 rounded-full bg-black/55 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity">
+              <Camera size={16} className="text-[#F5DF9D]" />
+            </span>
+          </button>
+          <div>
+            <p className="text-sm font-semibold">{displayName}</p>
+            <p className="text-xs text-muted-foreground mb-2">
+              {myAvatarUrl
+                ? 'Podés reencuadrar, rotar, cambiar o quitar tu foto de perfil.'
+                : 'Opcional: subí una foto para reemplazar tus iniciales en el CRM.'}
+            </p>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setPhotoModalOpen(true)}
+            >
+              <Camera size={14} />
+              {myAvatarUrl ? 'Editar foto de perfil' : 'Cargar foto de perfil'}
+            </Button>
+          </div>
+        </div>
+
         <form onSubmit={submitProfile} className="grid sm:grid-cols-2 gap-4 max-w-2xl">
           <div>
             <label className="field-label" htmlFor="my-display-name">
@@ -451,6 +536,81 @@ export function Settings() {
             </Button>
           </form>
         )}
+
+        <div className="mt-6 pt-5 border-t">
+          <h3 className="text-sm font-semibold flex items-center gap-2 mb-1">
+            <Mail size={16} className="text-primary" />
+            Cambiar mi correo electrónico
+          </h3>
+          <p className="text-xs text-muted-foreground max-w-2xl">
+            Tu correo actual es <strong>{access.email}</strong>.{' '}
+            {hasPasswordProvider && hasGoogleProvider
+              ? 'Ingresá el nuevo correo y confirmá con tu contraseña actual (o dejala vacía para validar con Google).'
+              : hasPasswordProvider
+                ? 'Ingresá el nuevo correo y tu contraseña actual para confirmar el cambio.'
+                : 'Al enviar, validaremos tu identidad con tu cuenta actual de Google y enviaremos un enlace de verificación al nuevo correo.'}{' '}
+            {access.isAdmin
+              ? 'El nuevo mail quedará habilitado automáticamente con tus permisos actuales.'
+              : 'Si tenés rol Invitado, una cuenta administradora debe autorizar previamente tu nuevo mail.'}
+          </p>
+
+          <form
+            onSubmit={submitEmailChange}
+            className={`grid gap-3 items-end max-w-2xl mt-4 ${
+              hasPasswordProvider ? 'sm:grid-cols-[1fr_1fr_auto]' : 'sm:grid-cols-[1fr_auto]'
+            }`}
+          >
+            <div>
+              <label className="field-label" htmlFor="new-account-email">
+                Nuevo correo electrónico
+              </label>
+              <input
+                id="new-account-email"
+                type="email"
+                className="field"
+                value={newEmail}
+                onChange={(e) => setNewEmail(e.target.value)}
+                placeholder="nuevo@empresa.com"
+                autoComplete="email"
+                required
+              />
+            </div>
+
+            {hasPasswordProvider && (
+              <div>
+                <label className="field-label" htmlFor="email-change-pw">
+                  {hasGoogleProvider ? 'Contraseña actual (o vacío para Google)' : 'Contraseña actual'}
+                </label>
+                <input
+                  id="email-change-pw"
+                  type="password"
+                  className="field"
+                  value={emailCurrentPw}
+                  onChange={(e) => setEmailCurrentPw(e.target.value)}
+                  placeholder="••••••••"
+                  autoComplete="current-password"
+                  required={!hasGoogleProvider}
+                />
+              </div>
+            )}
+
+            <Button type="submit" disabled={emailBusy}>
+              {emailBusy ? <LoaderCircle size={15} className="animate-spin" /> : <Mail size={15} />}
+              Cambiar mi correo
+            </Button>
+          </form>
+
+          {pendingVerificationEmail && (
+            <p
+              role="status"
+              className="text-xs text-[#ebd28f] bg-[#1a160d] p-3 rounded-lg mt-3 border border-[#D6B56D]/30 max-w-2xl"
+            >
+              Enviamos un enlace de verificación a <strong>{pendingVerificationEmail}</strong>. Abrí
+              ese correo, confirmá el enlace y volvé a iniciar sesión con tu nuevo mail (tus datos y
+              permisos se conservarán).
+            </p>
+          )}
+        </div>
       </section>
 
       {/* Administración de cuentas y contraseñas (Propietaria) */}
@@ -483,19 +643,29 @@ export function Settings() {
             );
             return (
               <div key={u.id} className="py-3 flex flex-wrap items-center justify-between gap-3">
-                <div>
-                  <p className="text-sm font-semibold flex items-center gap-1.5">
-                    {isOwner && <Crown size={14} className="text-primary shrink-0" />}
-                    {prof?.display_name || u.display_name || u.email}
-                  </p>
-                  <p className="text-xs text-muted-foreground">
-                    {u.email}
-                    {prof?.whatsapp_number ? ` · WA: ${prof.whatsapp_number}` : ''}
-                    {prof?.instagram_handle ? ` · IG: @${prof.instagram_handle}` : ''}
-                    {prof?.default_area
-                      ? ` · Sector: ${prof.default_area === 'ventas' ? 'Ventas' : 'Formato'}`
-                      : ''}
-                  </p>
+                <div className="flex items-center gap-3 min-w-0">
+                  <UserAvatar
+                    name={prof?.display_name || u.display_name || u.email || 'Usuario'}
+                    avatarUrl={prof?.avatar_url}
+                    sizeClass="size-9"
+                    textClass="text-xs"
+                  />
+                  <div className="min-w-0">
+                    <p className="text-sm font-semibold flex items-center gap-1.5">
+                      {isOwner && <Crown size={14} className="text-primary shrink-0" />}
+                      <span className="truncate">
+                        {prof?.display_name || u.display_name || u.email}
+                      </span>
+                    </p>
+                    <p className="text-xs text-muted-foreground truncate">
+                      {u.email}
+                      {prof?.whatsapp_number ? ` · WA: ${prof.whatsapp_number}` : ''}
+                      {prof?.instagram_handle ? ` · IG: @${prof.instagram_handle}` : ''}
+                      {prof?.default_area
+                        ? ` · Sector: ${prof.default_area === 'ventas' ? 'Ventas' : 'Formato'}`
+                        : ''}
+                    </p>
+                  </div>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="badge" data-tone={isOwner || u.role === 'admin' ? 'primary' : ''}>
@@ -702,7 +872,7 @@ export function Settings() {
 
           <div className="flex flex-wrap items-center justify-between gap-3 py-4">
             <div className="flex items-center gap-3">
-              <Instagram size={19} />
+              <InstagramBrandIcon size={32} />
               <div>
                 <p className="text-sm font-semibold">Instagram Messaging API</p>
                 <p className="text-xs text-muted-foreground">
@@ -724,7 +894,7 @@ export function Settings() {
 
           <div className="flex flex-wrap items-center justify-between gap-3 py-4">
             <div className="flex items-center gap-3">
-              <MessageCircle size={19} />
+              <WhatsAppBrandIcon size={32} />
               <div>
                 <p className="text-sm font-semibold">WhatsApp Business Cloud API</p>
                 <p className="text-xs text-muted-foreground">
@@ -936,7 +1106,7 @@ export function Settings() {
               className="field"
               required
               defaultValue={accountModal ? accountModal.email ?? '' : ''}
-              placeholder="integrante@300argentina.com"
+              placeholder="integrante@gmotions.com"
             />
           </div>
           <div>
@@ -1077,6 +1247,8 @@ export function Settings() {
         destructive
         busy={stageBusy}
       />
+
+      <ProfilePhotoModal open={photoModalOpen} onClose={() => setPhotoModalOpen(false)} />
     </>
   );
 }

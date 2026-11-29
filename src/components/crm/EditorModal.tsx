@@ -412,7 +412,7 @@ export function EditorModal({
       open={open}
       onClose={() => !busy && onClose()}
       title={record ? `Editar ${label}` : `Nueva ficha de ${label}`}
-      description={`Información de ${label} · 300 ARGENTINA`}
+      description={`Información de ${label} · GMOTIONS`}
       maxWidth={table === 'meetings' ? 'max-w-4xl' : 'max-w-3xl'}
     >
       <form onSubmit={submit} className="space-y-5">

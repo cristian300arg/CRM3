@@ -8,7 +8,9 @@ import {
   createUserWithEmailAndPassword,
   sendPasswordResetEmail,
   sendEmailVerification,
+  verifyBeforeUpdateEmail,
   reauthenticateWithCredential,
+  reauthenticateWithPopup,
   updatePassword,
   linkWithCredential,
   signOut as firebaseSignOut,
@@ -206,6 +208,94 @@ export async function sendUserPasswordReset(email: string): Promise<void> {
 
 export function canChangePasswordDirectly(): boolean {
   return Boolean(auth.currentUser?.providerData.some((p) => p.providerId === 'password'));
+}
+
+export function hasGoogleAuthProvider(): boolean {
+  return Boolean(auth.currentUser?.providerData.some((p) => p.providerId === 'google.com'));
+}
+
+export async function reauthenticateForEmailChange(currentPassword?: string): Promise<void> {
+  const user = auth.currentUser;
+  if (!user || !user.email) {
+    throw new Error('No hay una sesión activa.');
+  }
+  const hasPassword = user.providerData.some((p) => p.providerId === 'password');
+  const hasGoogle = user.providerData.some((p) => p.providerId === 'google.com');
+
+  try {
+    if (hasPassword && currentPassword && currentPassword.trim().length > 0) {
+      const cred = EmailAuthProvider.credential(user.email, currentPassword);
+      await reauthenticateWithCredential(user, cred);
+      return;
+    }
+    if (hasGoogle) {
+      const provider = new GoogleAuthProvider();
+      provider.setCustomParameters({
+        login_hint: user.email,
+        prompt: 'select_account',
+      });
+      await reauthenticateWithPopup(user, provider);
+      return;
+    }
+    if (hasPassword) {
+      throw new Error('Ingresá tu contraseña actual para confirmar el cambio de correo.');
+    }
+    throw new Error('Por seguridad, cerrá sesión y volvé a ingresar antes de cambiar tu correo.');
+  } catch (err) {
+    const code = (err as { code?: string })?.code ?? '';
+    if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+      throw new Error('Se cerró la ventana de confirmación antes de completar la validación.');
+    }
+    if (code === 'auth/popup-blocked') {
+      throw new Error('El navegador bloqueó la ventana emergente de Google. Habilitá los popups e intentá de nuevo.');
+    }
+    if (code === 'auth/user-mismatch') {
+      throw new Error(
+        `Seleccionaste otra cuenta de Google. Elegí tu cuenta actual (${user.email}) para confirmar tu identidad.`,
+      );
+    }
+    if (code === 'auth/invalid-credential' || code === 'auth/wrong-password') {
+      throw new Error('La contraseña actual ingresada es incorrecta.');
+    }
+    if (err instanceof Error && !code) {
+      throw err;
+    }
+    throw new Error(mapAuthError(err));
+  }
+}
+
+export async function requestVerifyBeforeUpdateEmail(newEmail: string): Promise<void> {
+  const user = auth.currentUser;
+  if (!user || !user.email) {
+    throw new Error('No hay una sesión activa.');
+  }
+  const cleanEmail = newEmail.trim().toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail) || cleanEmail.length > 200) {
+    throw new Error('Ingresá un correo electrónico válido.');
+  }
+  if (cleanEmail === user.email.trim().toLowerCase()) {
+    throw new Error('El nuevo correo debe ser distinto al correo actual.');
+  }
+  try {
+    await verifyBeforeUpdateEmail(user, cleanEmail);
+  } catch (err) {
+    const code = (err as { code?: string })?.code ?? '';
+    if (code === 'auth/email-already-in-use') {
+      throw new Error('Ese correo electrónico ya está registrado en otra cuenta.');
+    }
+    if (code === 'auth/requires-recent-login') {
+      throw new Error('Por seguridad, volvé a confirmar tu identidad o iniciá sesión nuevamente.');
+    }
+    if (code === 'auth/invalid-email' || code === 'auth/invalid-new-email') {
+      throw new Error('El formato del nuevo correo electrónico no es válido.');
+    }
+    if (code === 'auth/operation-not-allowed') {
+      throw new Error(
+        'No se pudo iniciar la verificación del nuevo correo en Firebase Authentication.',
+      );
+    }
+    throw new Error(mapAuthError(err));
+  }
 }
 
 export async function changeMyPassword(

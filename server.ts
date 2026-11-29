@@ -61,9 +61,18 @@ interface MetaOAuthSession {
 const metaOAuthStates = new Map<string, { uid: string; email: string; redirectUri: string; expiresAt: number }>();
 let metaOAuthSession: MetaOAuthSession | null = null;
 
-function getMetaAppBaseUrl(): string {
+function getMetaAppBaseUrl(req?: Request): string {
   const raw = (process.env.APP_URL ?? '').trim();
   if (raw) return raw.replace(/\/+$/, '');
+  if (req) {
+    const forwardedProto = String(req.headers['x-forwarded-proto'] ?? '').split(',')[0].trim();
+    const forwardedHost = String(req.headers['x-forwarded-host'] ?? '').split(',')[0].trim();
+    const host = forwardedHost || req.get('host') || '';
+    if (host) {
+      const proto = forwardedProto || req.protocol || 'https';
+      return `${proto}://${host}`.replace(/\/+$/, '');
+    }
+  }
   return `http://localhost:${PORT}`;
 }
 
@@ -96,7 +105,7 @@ function getActiveInstagramCreds() {
     return {
       token: envToken,
       pageId: envPageId,
-      businessId: null as string | null,
+      businessId: envPageId.startsWith('1784') ? envPageId : (null as string | null),
       username: null as string | null,
       source: 'env' as const,
     };
@@ -111,6 +120,113 @@ function getActiveInstagramCreds() {
     };
   }
   return null;
+}
+
+interface ResolvedInstagramCreds {
+  token: string;
+  pageId: string;
+  businessId: string | null;
+  username: string | null;
+  apiHost: 'facebook' | 'instagram';
+}
+
+let cachedResolvedIg: {
+  cacheKey: string;
+  expiresAt: number;
+  creds: ResolvedInstagramCreds;
+} | null = null;
+
+async function resolveInstagramCredentials(): Promise<ResolvedInstagramCreds | null> {
+  const base = getActiveInstagramCreds();
+  if (!base) return null;
+  if (base.source === 'oauth') {
+    return {
+      token: base.token,
+      pageId: base.pageId,
+      businessId: base.businessId,
+      username: base.username,
+      apiHost: 'facebook',
+    };
+  }
+
+  const keyHash = crypto
+    .createHash('sha256')
+    .update(`${base.pageId}:${base.token}`)
+    .digest('hex');
+  if (cachedResolvedIg && cachedResolvedIg.cacheKey === keyHash && cachedResolvedIg.expiresAt > Date.now()) {
+    return cachedResolvedIg.creds;
+  }
+
+  let resolved: ResolvedInstagramCreds = {
+    token: base.token,
+    pageId: base.pageId,
+    businessId: base.businessId,
+    username: base.username,
+    apiHost: 'facebook',
+  };
+
+  if (base.pageId.startsWith('1784')) {
+    // 1784... is an Instagram Business User ID; resolve the linked Facebook Page ID & Page Token when available
+    try {
+      const accountsRes = await fetch(
+        'https://graph.facebook.com/v21.0/me/accounts?fields=id,name,access_token,instagram_business_account{id,username}',
+        { headers: { Authorization: `Bearer ${base.token}` } },
+      );
+      if (accountsRes.ok) {
+        const json = (await accountsRes.json()) as {
+          data?: Array<{
+            id?: string;
+            access_token?: string;
+            instagram_business_account?: { id?: string; username?: string };
+          }>;
+        };
+        const pages = json.data ?? [];
+        const exact = pages.find((p) => p.instagram_business_account?.id === base.pageId);
+        const fallback = pages.find((p) => p.instagram_business_account?.id) ?? pages[0];
+        const chosen = exact ?? fallback;
+        if (chosen?.id) {
+          resolved = {
+            token: chosen.access_token || base.token,
+            pageId: chosen.id,
+            businessId: chosen.instagram_business_account?.id ?? base.pageId,
+            username: chosen.instagram_business_account?.username ?? null,
+            apiHost: 'facebook',
+          };
+        } else {
+          resolved = {
+            token: base.token,
+            pageId: 'me',
+            businessId: base.pageId,
+            username: null,
+            apiHost: 'instagram',
+          };
+        }
+      } else {
+        resolved = {
+          token: base.token,
+          pageId: 'me',
+          businessId: base.pageId,
+          username: null,
+          apiHost: 'instagram',
+        };
+      }
+    } catch {
+      resolved = {
+        token: base.token,
+        pageId: 'me',
+        businessId: base.pageId,
+        username: null,
+        apiHost: 'instagram',
+      };
+    }
+  }
+
+  cachedResolvedIg = {
+    cacheKey: keyHash,
+    expiresAt: Date.now() + 5 * 60 * 1000,
+    creds: resolved,
+  };
+  return resolved;
 }
 
 interface VerifiedSession {
@@ -474,7 +590,7 @@ async function startServer() {
       if (v.expiresAt <= now) metaOAuthStates.delete(k);
     }
 
-    const redirectUri = `${getMetaAppBaseUrl()}/auth/meta/callback`;
+    const redirectUri = `${getMetaAppBaseUrl(req)}/auth/meta/callback`;
     const state = crypto.randomBytes(24).toString('hex');
     metaOAuthStates.set(state, {
       uid: req.crmUser!.uid,
@@ -696,7 +812,7 @@ async function startServer() {
   });
 
   // Authenticated CRM Channel APIs
-  app.get('/api/channels/status', requireCrmUser, (_req: AuthedRequest, res: Response) => {
+  app.get('/api/channels/status', requireCrmUser, (req: AuthedRequest, res: Response) => {
     const waCreds = getActiveWhatsAppCreds();
     const igCreds = getActiveInstagramCreds();
     const webhookReady = Boolean(process.env.META_WEBHOOK_VERIFY_TOKEN?.trim());
@@ -714,7 +830,7 @@ async function startServer() {
       whatsappDisplayNumber: waCreds?.displayNumber ?? null,
       webhookPath: '/api/webhooks/meta',
       metaCallbackPath: '/auth/meta/callback',
-      appUrl: getMetaAppBaseUrl(),
+      appUrl: getMetaAppBaseUrl(req),
     });
   });
 
@@ -722,7 +838,7 @@ async function startServer() {
     '/api/channels/instagram/sync',
     requireCrmUser,
     async (_req: AuthedRequest, res: Response) => {
-      const igCreds = getActiveInstagramCreds();
+      const igCreds = await resolveInstagramCredentials();
       if (!igCreds) {
         res.json({ configured: false, items: [] });
         return;
@@ -731,10 +847,13 @@ async function startServer() {
         const fields = encodeURIComponent(
           'id,updated_time,participants,messages.limit(10){id,created_time,from,to,message,attachments{mime_type,name,file_url,image_data,video_data}}',
         );
-        const convRes = await fetch(
-          `https://graph.facebook.com/v21.0/${encodeURIComponent(igCreds.pageId)}/conversations?platform=instagram&fields=${fields}&limit=15`,
-          { headers: { Authorization: `Bearer ${igCreds.token}` } },
-        );
+        const convUrl =
+          igCreds.apiHost === 'instagram'
+            ? `https://graph.instagram.com/v21.0/me/conversations?fields=${fields}&limit=15`
+            : `https://graph.facebook.com/v21.0/${encodeURIComponent(igCreds.pageId)}/conversations?platform=instagram&fields=${fields}&limit=15`;
+        const convRes = await fetch(convUrl, {
+          headers: { Authorization: `Bearer ${igCreds.token}` },
+        });
         if (!convRes.ok) {
           const errText = await convRes.text().catch(() => '');
           res.status(502).json({
@@ -1080,7 +1199,7 @@ async function startServer() {
     }
 
     if (channel === 'instagram') {
-      const igCreds = getActiveInstagramCreds();
+      const igCreds = await resolveInstagramCredentials();
       const token = igCreds?.token;
       const pageId = igCreds?.pageId;
       if (!token || !pageId) {
@@ -1091,20 +1210,27 @@ async function startServer() {
         res.status(400).json({ error: 'ID de destinatario de Instagram inválido para la API.' });
         return;
       }
-      const graphRes = await fetch(
-        `https://graph.facebook.com/v21.0/${encodeURIComponent(pageId)}/messages`,
-        {
-          method: 'POST',
-          headers: {
-            Authorization: `Bearer ${token}`,
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({
-            recipient: { id: recipient },
-            message: { text: message },
-          }),
+      if (!message) {
+        res.status(400).json({
+          error: 'Instagram API requiere escribir un mensaje de texto (los adjuntos directos en Instagram aún no están soportados).',
+        });
+        return;
+      }
+      const sendUrl =
+        igCreds.apiHost === 'instagram'
+          ? 'https://graph.instagram.com/v21.0/me/messages'
+          : `https://graph.facebook.com/v21.0/${encodeURIComponent(pageId)}/messages`;
+      const graphRes = await fetch(sendUrl, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
         },
-      );
+        body: JSON.stringify({
+          recipient: { id: recipient },
+          message: { text: message },
+        }),
+      });
       if (!graphRes.ok) {
         const errText = await graphRes.text().catch(() => '');
         res.status(502).json({

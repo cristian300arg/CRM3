@@ -17,6 +17,7 @@ import { Leads } from './components/crm/Leads';
 import { LeadDetail } from './components/crm/LeadDetail';
 import { MyTasks } from './components/crm/MyTasks';
 import { OpportunitiesKanban } from './components/crm/OpportunitiesKanban';
+import { Reports } from './components/crm/Reports';
 import { CrmProvider, useCrm } from './lib/crm/CrmContext';
 import { authorizeAndBootstrap, type CrmSessionAccess } from './lib/crm/db';
 import { auth, ensureFirestoreOnline, signOutCrm, watchAuth } from './lib/firebase';
@@ -42,6 +43,8 @@ function CrmRouter() {
   switch (path) {
     case '/panel-comercial':
       return <CommercialDashboard />;
+    case '/reportes':
+      return <Reports />;
     case '/leads':
       return <Leads />;
     case '/mis-tareas':
@@ -52,8 +55,12 @@ function CrmRouter() {
       return <Records kind="brands" />;
     case '/inversores':
       return <Records kind="investors" />;
+    case '/canales':
+      return <ChannelHub key="canales" mode="all" />;
+    case '/mails':
+      return <ChannelHub key="mails" mode="mails" />;
     case '/comunicaciones':
-      return <ChannelHub />;
+      return <ChannelHub key="all" mode="all" />;
     case '/tareas':
       return <Events table="tasks" />;
     case '/calendario':
@@ -104,7 +111,7 @@ export default function App() {
 
       if (raw === 'UNAUTHORIZED_CRM_USER') {
         setAuthError(
-          'Esta cuenta de Google no está autorizada para acceder a CRM 300 ARGENTINA. Pedile al administrador que la agregue en Configuración.',
+          'Esta cuenta de Google no está autorizada para acceder a GMOTIONS. Pedile al administrador que la agregue en Configuración.',
         );
         setAccess(null);
         await signOutCrm().catch(() => undefined);
@@ -165,10 +172,10 @@ export default function App() {
 
   return (
     <ErrorBoundary>
-      <Toaster richColors position="top-right" />
+      <Toaster theme="dark" richColors position="top-right" />
       {!authReady ? (
         <div className="min-h-screen flex items-center justify-center bg-background">
-          <Loading label="Verificando acceso al CRM…" />
+          <Loading label="Verificando acceso a GMOTIONS…" />
         </div>
       ) : !access ? (
         <AuthScreen

@@ -7,13 +7,14 @@ import {
   Plus,
   Search,
   SlidersHorizontal,
+  Sparkles,
   Trash2,
   Upload,
   UsersRound,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { useCrm } from '../../lib/crm/CrmContext';
-import { removeRecord } from '../../lib/crm/db';
+import { clearAllInvestors, removeRecord } from '../../lib/crm/db';
 import { exportSheet } from '../../lib/crm/files';
 import {
   brandFields,
@@ -31,7 +32,9 @@ import {
   PageTitle,
   Pager,
   Status,
+  WorkspaceTabs,
 } from './Common';
+import { DataCleanupModal } from './DataCleanupModal';
 import { EditorModal } from './EditorModal';
 import { ImportModal } from './ImportModal';
 
@@ -56,6 +59,9 @@ export function Records({ kind }: { kind: 'brands' | 'investors' }) {
   const [busy, setBusy] = useState(false);
 
   const [importOpen, setImportOpen] = useState(false);
+  const [cleanupOpen, setCleanupOpen] = useState(false);
+  const [clearOpen, setClearOpen] = useState(false);
+  const [clearingBusy, setClearingBusy] = useState(false);
   const [format, setFormat] = useState<'csv' | 'xlsx'>('xlsx');
 
   const isBrand = kind === 'brands';
@@ -153,6 +159,36 @@ export function Records({ kind }: { kind: 'brands' | 'investors' }) {
     }
   }
 
+  async function confirmClearAllLeads() {
+    setClearingBusy(true);
+    try {
+      const res = await clearAllInvestors(access);
+      await refreshTables([
+        'investors',
+        'contacts',
+        'brand_investors',
+        'opportunities',
+        'notes',
+        'tasks',
+        'calls',
+        'meetings',
+        'conversations',
+        'messages',
+        'message_attachments',
+        'audit_logs',
+      ]);
+      setClearOpen(false);
+      setPage(0);
+      toast.success(
+        `Se eliminaron ${res.deletedInvestors} contactos / inversores${res.deletedRelated ? ` y ${res.deletedRelated} registros vinculados` : ''}. Ya podés subir el Excel desde 0.`,
+      );
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'No se pudieron vaciar los contactos.');
+    } finally {
+      setClearingBusy(false);
+    }
+  }
+
   if (loading) return <Loading />;
 
   return (
@@ -169,6 +205,16 @@ export function Records({ kind }: { kind: 'brands' | 'investors' }) {
           <>
             {!showingTransferredBrands && (
               <>
+                {effectiveTable === 'investors' && data.investors.length > 0 && (
+                  <Button variant="outline" onClick={() => setClearOpen(true)}>
+                    <Trash2 size={16} />
+                    Vaciar leads
+                  </Button>
+                )}
+                <Button variant="outline" onClick={() => setCleanupOpen(true)}>
+                  <Sparkles size={16} />
+                  Organizar datos
+                </Button>
                 <Button variant="outline" onClick={() => setImportOpen(true)}>
                   <Upload size={16} />
                   Importar
@@ -202,6 +248,18 @@ export function Records({ kind }: { kind: 'brands' | 'investors' }) {
           </>
         }
       />
+
+      {!isBrand && (
+        <WorkspaceTabs
+          activePath="/inversores"
+          onNavigate={navigate}
+          items={[
+            { path: '/leads', label: 'Contactos y Leads' },
+            { path: '/inversores', label: 'Ventas · Inversores' },
+            { path: '/oportunidades', label: 'Negocios · Pipeline' },
+          ]}
+        />
+      )}
 
       {!isBrand && (
         <div className="flex gap-2 mb-5">
@@ -581,6 +639,12 @@ export function Records({ kind }: { kind: 'brands' | 'investors' }) {
         onClose={() => setImportOpen(false)}
       />
 
+      <DataCleanupModal
+        table={effectiveTable}
+        open={cleanupOpen}
+        onClose={() => setCleanupOpen(false)}
+      />
+
       <ConfirmDialog
         open={!!removing}
         onClose={() => setRemoving(null)}
@@ -590,6 +654,19 @@ export function Records({ kind }: { kind: 'brands' | 'investors' }) {
         confirmLabel="Eliminar"
         destructive
         busy={busy}
+      />
+
+      <ConfirmDialog
+        open={clearOpen}
+        onClose={() => {
+          if (!clearingBusy) setClearOpen(false);
+        }}
+        onConfirm={() => void confirmClearAllLeads()}
+        title={`¿Vaciar todos los contactos / leads (${data.investors.length})?`}
+        description="Se eliminarán todos los contactos/inversores cargados y sus oportunidades, notas o tareas exclusivas para que puedas reimportar tu Excel limpio desde 0. Las Marcas y configuraciones no se verán afectadas."
+        confirmLabel="Sí, borrar todos los leads"
+        destructive
+        busy={clearingBusy}
       />
     </>
   );

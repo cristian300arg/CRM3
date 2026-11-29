@@ -31,6 +31,7 @@ import {
   type MediaKind,
   type RecordData,
 } from '../../lib/crm/model';
+import { EmailChannelIcon, InstagramBrandIcon, WhatsAppBrandIcon } from './BrandIcons';
 import { Button } from './Common';
 
 export interface DisplayAttachment {
@@ -46,9 +47,9 @@ export interface DisplayAttachment {
 }
 
 function channelIcon(ch: Channel) {
-  if (ch === 'whatsapp') return <MessageCircle size={13} />;
-  if (ch === 'instagram') return <Instagram size={13} />;
-  return <Mail size={13} />;
+  if (ch === 'whatsapp') return <WhatsAppBrandIcon size={18} />;
+  if (ch === 'instagram') return <InstagramBrandIcon size={18} />;
+  return <EmailChannelIcon size={18} />;
 }
 
 function AttachmentRenderer({
@@ -132,15 +133,25 @@ function AttachmentRenderer({
         clearWorkspaceToken();
         const refreshed = await connectGmail();
         if (refreshed) {
-          const url = await fetchGmailAttachmentDataUrl(
-            refreshed,
-            att.gmailMessageId,
-            att.gmailAttachmentId,
-            att.mimeType,
-          );
-          setResolvedUrl(url);
-          return url;
+          try {
+            const url = await fetchGmailAttachmentDataUrl(
+              refreshed,
+              att.gmailMessageId,
+              att.gmailAttachmentId,
+              att.mimeType,
+            );
+            setResolvedUrl(url);
+            return url;
+          } catch (retryErr) {
+            toast.error(
+              retryErr instanceof Error
+                ? retryErr.message
+                : 'No se pudo cargar el adjunto desde Gmail.',
+            );
+            return null;
+          }
         }
+        return null;
       }
       toast.error(err instanceof Error ? err.message : 'No se pudo cargar el adjunto desde Gmail.');
       return null;
@@ -495,8 +506,8 @@ export function MessageItemCard({
 
       {lightbox && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4"
-          style={{ backgroundColor: 'rgba(15, 23, 42, 0.8)' }}
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 backdrop-blur-xs"
+          style={{ backgroundColor: 'var(--overlay)' }}
           onClick={() => setLightbox(null)}
         >
           <div
@@ -519,7 +530,7 @@ export function MessageItemCard({
                 </Button>
               </div>
             </div>
-            <div className="p-4 flex items-center justify-center bg-black/5 max-h-[78vh] overflow-auto">
+            <div className="p-4 flex items-center justify-center bg-black/60 max-h-[78vh] overflow-auto">
               <img
                 src={lightbox.src}
                 alt={lightbox.title}

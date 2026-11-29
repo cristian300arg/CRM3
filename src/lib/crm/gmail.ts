@@ -63,29 +63,76 @@ interface GmailPayloadPart {
   parts?: GmailPayloadPart[];
 }
 
-function extractBodyText(payload?: GmailPayloadPart): string {
+function encodeUtf8Base64(input: string): string {
+  const bytes = new TextEncoder().encode(input);
+  let binary = '';
+  for (const b of bytes) {
+    binary += String.fromCharCode(b);
+  }
+  return btoa(binary);
+}
+
+function stripHtmlToText(html: string): string {
+  return html
+    .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+    .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+    .replace(/<br\s*\/?>/gi, '\n')
+    .replace(/<\/(p|div|li|tr|h[1-6])>/gi, '\n')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&amp;/gi, '&')
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;|&apos;/gi, "'")
+    .replace(/[ \t]+\n/g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
+function findPartText(payload: GmailPayloadPart | undefined, targetMime: 'text/plain' | 'text/html'): string {
   if (!payload) return '';
-  if (payload.mimeType === 'text/plain' && payload.body?.data && !payload.filename) {
-    return decodeBase64Url(payload.body.data);
+  const mime = (payload.mimeType || '').toLowerCase().split(';')[0].trim();
+  if (mime === targetMime && payload.body?.data && !payload.filename) {
+    const decoded = decodeBase64Url(payload.body.data);
+    return targetMime === 'text/html' ? stripHtmlToText(decoded) : decoded.trim();
   }
   if (payload.parts) {
     for (const part of payload.parts) {
-      const text = extractBodyText(part);
-      if (text) return text;
+      const found = findPartText(part, targetMime);
+      if (found) return found;
     }
   }
-  if (payload.mimeType === 'text/html' && payload.body?.data && !payload.filename) {
-    return decodeBase64Url(payload.body.data)
-      .replace(/<style[\s\S]*?<\/style>/gi, ' ')
-      .replace(/<script[\s\S]*?<\/script>/gi, ' ')
-      .replace(/<[^>]+>/g, ' ')
-      .replace(/\s+/g, ' ')
-      .trim();
+  return '';
+}
+
+function findFallbackLeafText(payload?: GmailPayloadPart): string {
+  if (!payload) return '';
+  if (
+    payload.body?.data &&
+    !payload.filename &&
+    !payload.mimeType?.startsWith('image/') &&
+    !payload.mimeType?.startsWith('audio/') &&
+    !payload.mimeType?.startsWith('video/')
+  ) {
+    return stripHtmlToText(decodeBase64Url(payload.body.data));
   }
-  if (payload.body?.data && !payload.filename && !payload.mimeType?.startsWith('image/') && !payload.mimeType?.startsWith('audio/')) {
-    return decodeBase64Url(payload.body.data).replace(/<[^>]+>/g, ' ').trim();
+  if (payload.parts) {
+    for (const part of payload.parts) {
+      const found = findFallbackLeafText(part);
+      if (found) return found;
+    }
   }
   return '';
+}
+
+function extractBodyText(payload?: GmailPayloadPart): string {
+  if (!payload) return '';
+  return (
+    findPartText(payload, 'text/plain') ||
+    findPartText(payload, 'text/html') ||
+    findFallbackLeafText(payload)
+  );
 }
 
 function extractAttachments(payload?: GmailPayloadPart, out: GmailAttachmentMeta[] = []): GmailAttachmentMeta[] {
@@ -315,7 +362,7 @@ export async function sendGmailEmail(
     throw new Error('Indicá un correo de destino válido.');
   }
 
-  const encodedSubject = `=?UTF-8?B?${btoa(unescape(encodeURIComponent(subjectClean)))}?=`;
+  const encodedSubject = `=?UTF-8?B?${encodeUtf8Base64(subjectClean)}?=`;
   const validAttachments = (params.attachments ?? []).filter(
     (a) => a.dataUrl && a.dataUrl.includes(','),
   );
@@ -360,11 +407,12 @@ export async function sendGmailEmail(
 
     for (const att of validAttachments) {
       const cleanName = att.fileName.replace(/["\r\n]/g, '_');
+      const cleanMime = (att.mimeType || 'application/octet-stream').replace(/[\r\n]/g, '').trim() || 'application/octet-stream';
       const base64Body = att.dataUrl.split(',')[1] || '';
       const wrappedBase64 = base64Body.replace(/(.{76})/g, '$1\r\n');
       lines.push(
         `--${boundary}`,
-        `Content-Type: ${att.mimeType || 'application/octet-stream'}; name="${cleanName}"`,
+        `Content-Type: ${cleanMime}; name="${cleanName}"`,
         'Content-Transfer-Encoding: base64',
         `Content-Disposition: attachment; filename="${cleanName}"`,
         '',

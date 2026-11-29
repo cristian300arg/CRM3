@@ -395,11 +395,11 @@ export function LiveAvailabilityBoard({
           className={`rounded-md border px-3.5 py-2.5 text-xs ${
             targetCheck
               ? targetCheck.conflicts.length === 0
-                ? 'bg-emerald-500/10 border-emerald-500/30'
+                ? 'bg-[#D6B56D]/12 border-[#D6B56D]/35'
                 : 'bg-primary/10 border-primary/40'
               : freeUsersCount === agendas.length
-                ? 'bg-emerald-500/10 border-emerald-500/30'
-                : 'bg-amber-500/10 border-amber-500/30'
+                ? 'bg-[#D6B56D]/12 border-[#D6B56D]/35'
+                : 'bg-white/[0.05] border-white/15'
           }`}
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -407,7 +407,7 @@ export function LiveAvailabilityBoard({
               {targetCheck ? (
                 targetCheck.conflicts.length === 0 ? (
                   <>
-                    <CheckCircle2 size={15} className="text-emerald-600 shrink-0" />
+                    <CheckCircle2 size={15} className="text-primary shrink-0" />
                     <span>
                       Horario disponible para {targetCheck.agenda.displayName} (
                       {formatHourRange(slotStart, slotEnd)})
@@ -468,7 +468,7 @@ export function LiveAvailabilityBoard({
                     chosen
                       ? 'bg-primary text-primary-foreground border-primary'
                       : slot.allFree
-                        ? 'bg-emerald-500/10 text-emerald-700 border-emerald-500/30 hover:bg-emerald-500/20'
+                        ? 'bg-[#D6B56D]/12 text-[#ebd28f] border-[#D6B56D]/35 hover:bg-[#D6B56D]/20'
                         : slot.targetFree
                           ? 'bg-card text-foreground border-input hover:bg-secondary'
                           : 'bg-secondary/60 text-muted-foreground border-transparent line-through opacity-75 hover:opacity-100'
@@ -554,7 +554,7 @@ export function LiveAvailabilityBoard({
 
               {/* Busy events list for this user on selected day */}
               {ag.blocks.length === 0 ? (
-                <div className="rounded bg-emerald-500/10 border border-emerald-500/20 px-3 py-2 text-xs text-emerald-700 flex items-center gap-1.5">
+                <div className="rounded bg-[#D6B56D]/10 border border-[#D6B56D]/25 px-3 py-2 text-xs text-[#ebd28f] flex items-center gap-1.5">
                   <CheckCircle2 size={14} className="shrink-0" />
                   <span>Agenda libre todo el día</span>
                 </div>
@@ -604,8 +604,8 @@ export function LiveAvailabilityBoard({
                           }}
                           className={`px-1.5 py-1 rounded text-[11px] font-semibold border flex items-center justify-center gap-1 transition-colors ${
                             busy
-                              ? 'bg-primary/10 text-primary border-primary/25 opacity-75 hover:opacity-100'
-                              : 'bg-emerald-500/10 text-emerald-700 border-emerald-500/30 hover:bg-emerald-500/20'
+                              ? 'bg-white/[0.04] text-muted-foreground border-white/10 opacity-75 hover:opacity-100'
+                              : 'bg-[#D6B56D]/12 text-[#ebd28f] border-[#D6B56D]/30 hover:bg-[#D6B56D]/20'
                           }`}
                           title={
                             busy

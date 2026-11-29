@@ -19,7 +19,7 @@ import { localDateKey } from '../../lib/crm/availability';
 import { useCrm } from '../../lib/crm/CrmContext';
 import { removeRecord, saveOpportunity } from '../../lib/crm/db';
 import { dateLabel, money, opportunityStages, type RecordData } from '../../lib/crm/model';
-import { Button, ConfirmDialog, Empty, Loading, PageTitle } from './Common';
+import { Button, ConfirmDialog, Empty, Loading, PageTitle, WorkspaceTabs } from './Common';
 import { EditorModal } from './EditorModal';
 import { OpportunityModal } from './OpportunityModal';
 
@@ -199,7 +199,7 @@ export function OpportunitiesKanban() {
   return (
     <>
       <PageTitle
-        eyebrow="NEGOCIOS · PIPELINE (ODOO / PIPEDRIVE)"
+        eyebrow="NEGOCIOS · PIPELINE"
         title="Negocios y Oportunidades"
         description="Múltiples oportunidades por franquicia sin duplicar contactos, con pronóstico ponderado y semáforo de actividad."
         actions={
@@ -226,6 +226,16 @@ export function OpportunitiesKanban() {
             </Button>
           </>
         }
+      />
+
+      <WorkspaceTabs
+        activePath="/oportunidades"
+        onNavigate={navigate}
+        items={[
+          { path: '/leads', label: 'Contactos y Leads' },
+          { path: '/inversores', label: 'Ventas · Inversores' },
+          { path: '/oportunidades', label: 'Negocios · Pipeline' },
+        ]}
       />
 
       {/* SOLAPAS ARRIBA */}

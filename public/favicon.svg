@@ -1,1 +1,27 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="8" fill="#181818"/><text x="4" y="42" font-family="Arial,sans-serif" font-size="28" font-weight="900" fill="#ffffff">300</text><rect x="7" y="48" width="50" height="4" fill="#ed303b"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <linearGradient id="gmFavC" x1="15" y1="10" x2="36" y2="54" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#D7C3A4" />
+      <stop offset="28%" stop-color="#FFF7E6" />
+      <stop offset="72%" stop-color="#7C6B57" />
+      <stop offset="100%" stop-color="#B49E83" />
+    </linearGradient>
+    <linearGradient id="gmFav7" x1="32" y1="28" x2="52" y2="54" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFF1BD" />
+      <stop offset="45%" stop-color="#F4CD73" />
+      <stop offset="100%" stop-color="#B87D22" />
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="14" fill="#080808" />
+  <rect x="1" y="1" width="62" height="62" rx="13" stroke="#D6B56D" stroke-opacity="0.35" stroke-width="1.5" />
+  <g transform="translate(5, 5) scale(0.45)">
+    <path
+      d="M 94.8 31.2 C 86.2 19.6 73.1 13 58.6 13 C 33.4 13 13 33.4 13 58.8 C 13 84.5 33.2 105.5 58.4 106.4 L 74.2 84.4 C 70.1 86.3 65.4 87.2 60.2 87.2 C 44.6 87.2 32.6 74.6 32.6 58.9 C 32.6 43.4 44.8 31.2 60.4 31.2 C 68.4 31.2 75.7 34.8 80.7 40.9 L 94.8 31.2 Z"
+      fill="url(#gmFavC)"
+    />
+    <path
+      d="M 62.5 52.5 L 101.2 52.5 C 104.2 52.5 106.5 54.8 106.2 57.8 C 104.7 79.4 88.6 101.6 64.2 106.5 C 74.8 96.4 81.4 84.2 82.8 70.6 L 62.5 70.6 C 61.1 70.6 60 69.5 60 68.1 L 60 55 C 60 53.6 61.1 52.5 62.5 52.5 Z"
+      fill="url(#gmFav7)"
+    />
+  </g>
+</svg>

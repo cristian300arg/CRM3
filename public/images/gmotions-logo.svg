@@ -1,0 +1,61 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 340 205" fill="none">
+  <defs>
+    <radialGradient id="gmLogoHalo" cx="50%" cy="32%" r="36%">
+      <stop offset="0%" stop-color="#D6B56D" stop-opacity="0.24" />
+      <stop offset="100%" stop-color="#D6B56D" stop-opacity="0" />
+    </radialGradient>
+    <linearGradient id="gmLogoCBase" x1="28" y1="14" x2="70" y2="106" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#D7C3A4" />
+      <stop offset="22%" stop-color="#FFF7E6" />
+      <stop offset="46%" stop-color="#D9C8B2" />
+      <stop offset="72%" stop-color="#7C6B57" />
+      <stop offset="92%" stop-color="#B49E83" />
+      <stop offset="100%" stop-color="#948069" />
+    </linearGradient>
+    <linearGradient id="gmLogoSeven" x1="60" y1="52" x2="103" y2="105" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFF1BD" />
+      <stop offset="24%" stop-color="#F4CD73" />
+      <stop offset="62%" stop-color="#DDA441" />
+      <stop offset="100%" stop-color="#B87D22" />
+    </linearGradient>
+  </defs>
+  <circle cx="170" cy="64" r="60" fill="url(#gmLogoHalo)" />
+  <g transform="translate(110, 4)">
+    <path
+      d="M 94.8 31.2 C 86.2 19.6 73.1 13 58.6 13 C 33.4 13 13 33.4 13 58.8 C 13 84.5 33.2 105.5 58.4 106.4 L 74.2 84.4 C 70.1 86.3 65.4 87.2 60.2 87.2 C 44.6 87.2 32.6 74.6 32.6 58.9 C 32.6 43.4 44.8 31.2 60.4 31.2 C 68.4 31.2 75.7 34.8 80.7 40.9 L 94.8 31.2 Z"
+      fill="url(#gmLogoCBase)"
+      stroke="#FFF7E6"
+      stroke-opacity="0.35"
+      stroke-width="1.1"
+      stroke-linejoin="round"
+    />
+    <path
+      d="M 62.5 52.5 L 101.2 52.5 C 104.2 52.5 106.5 54.8 106.2 57.8 C 104.7 79.4 88.6 101.6 64.2 106.5 C 74.8 96.4 81.4 84.2 82.8 70.6 L 62.5 70.6 C 61.1 70.6 60 69.5 60 68.1 L 60 55 C 60 53.6 61.1 52.5 62.5 52.5 Z"
+      fill="url(#gmLogoSeven)"
+      stroke="#FFF8D6"
+      stroke-opacity="0.45"
+      stroke-width="1.1"
+      stroke-linejoin="round"
+    />
+  </g>
+  <text
+    x="170"
+    y="154"
+    text-anchor="middle"
+    fill="#FFFFFF"
+    font-family="'Plus Jakarta Sans', Arial, sans-serif"
+    font-size="40"
+    font-weight="800"
+    letter-spacing="2.8"
+  >GMOTIONS</text>
+  <text
+    x="170"
+    y="184"
+    text-anchor="middle"
+    fill="#E4E4E7"
+    font-family="'Plus Jakarta Sans', Arial, sans-serif"
+    font-size="16"
+    font-weight="500"
+    letter-spacing="0.2"
+  >Tu negocio conectado</text>
+</svg>

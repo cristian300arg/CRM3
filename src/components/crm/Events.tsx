@@ -32,13 +32,21 @@ import {
   syncImportedCalendarMeetings,
 } from '../../lib/crm/db';
 import { areaNames, dateLabel, type CrmArea, type RecordData } from '../../lib/crm/model';
-import { Button, ConfirmDialog, Empty, Loading, Modal, PageTitle, Pager, Status } from './Common';
+import { Button, ConfirmDialog, Empty, Loading, Modal, PageTitle, Pager, Status, WorkspaceTabs } from './Common';
 import { EditorModal } from './EditorModal';
 import { LiveAvailabilityBoard } from './LiveAvailabilityBoard';
 
 function meetingArea(r: RecordData): CrmArea {
   if (r.area === 'ventas' || r.area === 'formato') return r.area;
   return r.investor_id && !r.brand_id ? 'ventas' : 'formato';
+}
+
+function recordLocalDateKey(raw?: string | null): string {
+  if (!raw) return '';
+  const trimmed = raw.trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) return trimmed;
+  const d = new Date(trimmed);
+  return Number.isNaN(d.getTime()) ? '' : localDateKey(d);
 }
 
 interface ImportDraftRow {
@@ -128,12 +136,10 @@ export function Events({ table }: { table: 'tasks' | 'meetings' }) {
     });
 
     if (view === 'month') {
-      const start = new Date(month.getFullYear(), month.getMonth(), 1).toISOString();
-      const end = new Date(month.getFullYear(), month.getMonth() + 1, 1).toISOString();
-      return items.filter((r) => {
-        const dt = r.due_at ?? r.starts_at ?? '';
-        return dt >= start && dt < end;
-      });
+      const monthPrefix = `${month.getFullYear()}-${String(month.getMonth() + 1).padStart(2, '0')}-`;
+      return items.filter((r) =>
+        recordLocalDateKey(r.due_at ?? r.starts_at).startsWith(monthPrefix),
+      );
     }
     return items;
   }, [data, table, status, isTask, areaFilter, userFilter, view, month]);
@@ -473,6 +479,17 @@ export function Events({ table }: { table: 'tasks' | 'meetings' }) {
         }
       />
 
+      {isTask && (
+        <WorkspaceTabs
+          activePath="/tareas"
+          onNavigate={navigate}
+          items={[
+            { path: '/mis-tareas', label: 'Cola de tareas' },
+            { path: '/tareas', label: 'Tareas generales' },
+          ]}
+        />
+      )}
+
       {!isTask && (
         <div className="panel p-4 mb-5 flex flex-wrap items-center justify-between gap-4">
           <div className="min-w-0 flex-1">
@@ -699,8 +716,8 @@ export function Events({ table }: { table: 'tasks' | 'meetings' }) {
             {Array.from({ length: days }).map((_, i) => {
               const day = i + 1;
               const datePrefix = `${month.getFullYear()}-${String(month.getMonth() + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
-              const dayItems = filtered.filter((r) =>
-                (r.due_at ?? r.starts_at ?? '').startsWith(datePrefix),
+              const dayItems = filtered.filter(
+                (r) => recordLocalDateKey(r.due_at ?? r.starts_at) === datePrefix,
               );
               return (
                 <div key={day} className="calendar-day">

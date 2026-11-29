@@ -28,6 +28,7 @@
         "default_area": { "type": "string", "enum": ["formato", "ventas"] },
         "whatsapp_number": { "type": "string", "maxLength": 40 },
         "instagram_handle": { "type": "string", "maxLength": 100 },
+        "avatar_url": { "type": "string", "maxLength": 200000 },
         "member_emails": { "type": "array" },
         "created_at": { "type": "string", "format": "date-time" },
         "updated_at": { "type": "string", "format": "date-time" }

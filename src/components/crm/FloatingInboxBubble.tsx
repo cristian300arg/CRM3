@@ -42,6 +42,7 @@ import {
   type Channel,
   type CrmArea,
 } from '../../lib/crm/model';
+import { EmailChannelIcon, InstagramBrandIcon, WhatsAppBrandIcon } from './BrandIcons';
 import { Button, ConfirmDialog } from './Common';
 import { MediaAttachmentPicker } from './MediaAttachmentPicker';
 import {
@@ -50,11 +51,11 @@ import {
   type DisplayAttachment,
 } from './MessageItemCard';
 
-function channelIcon(ch: LiveFeedChannel, size = 15) {
-  if (ch === 'whatsapp') return <MessageCircle size={size} className="text-success shrink-0" />;
-  if (ch === 'instagram') return <Instagram size={size} className="text-primary shrink-0" />;
-  if (ch === 'calendar') return <CalendarDays size={size} className="text-warning shrink-0" />;
-  return <Mail size={size} className="text-primary shrink-0" />;
+function channelIcon(ch: LiveFeedChannel, size = 18) {
+  if (ch === 'whatsapp') return <WhatsAppBrandIcon size={size} />;
+  if (ch === 'instagram') return <InstagramBrandIcon size={size} />;
+  if (ch === 'calendar') return <CalendarDays size={size} className="text-primary shrink-0" />;
+  return <EmailChannelIcon size={size} />;
 }
 
 export function FloatingInboxBubble() {
@@ -166,7 +167,7 @@ export function FloatingInboxBubble() {
           contact?.email ||
           String(brand?.details?.email ?? inv?.details?.email ?? '');
         setReplyTo(fallback);
-        const subj = msg.subject || 'Seguimiento 300 ARGENTINA';
+        const subj = msg.subject || 'Seguimiento GMOTIONS';
         setReplySubject(/^re:/i.test(subj) ? subj : `Re: ${subj}`);
       }
     } else if (selectedItem.channel === 'whatsapp') {
@@ -373,7 +374,7 @@ export function FloatingInboxBubble() {
       const entity = resolveTargetEntity();
       setPendingGmailConfirm({
         to,
-        subject: replySubject.trim() || 'Re: 300 ARGENTINA',
+        subject: replySubject.trim() || 'Re: GMOTIONS',
         body: text || 'Adjunto archivo(s).',
         area: replyArea,
         threadId: selectedItem.gmailItem?.threadId,

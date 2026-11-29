@@ -13,7 +13,8 @@ import {
   autoMapColumns,
   exportTemplate,
   importPayload,
-  readSheet,
+  readWorkbookSheets,
+  type WorkbookSheetResult,
 } from '../../lib/crm/files';
 import {
   brandFields,
@@ -35,6 +36,9 @@ export function ImportModal({
   const { access, data, refreshTables } = useCrm();
   const [busy, setBusy] = useState(false);
   const [fileName, setFileName] = useState('');
+  const [workbook, setWorkbook] = useState<WorkbookSheetResult | null>(null);
+  const [sheetNames, setSheetNames] = useState<string[]>([]);
+  const [selectedSheet, setSelectedSheet] = useState('');
   const [rows, setRows] = useState<Record<string, string>[]>([]);
   const [mapping, setMapping] = useState<Record<string, string>>({});
   const [combineNameWith, setCombineNameWith] = useState('');
@@ -49,6 +53,15 @@ export function ImportModal({
 
   const fields = table === 'brands' ? brandFields : investorFields;
   const columns = useMemo(() => Object.keys(rows[0] ?? {}), [rows]);
+
+  const validStageNames = useMemo(
+    () =>
+      data.stages
+        .filter((s) => s.kind === (table === 'brands' ? 'brand' : 'investor'))
+        .map((s) => s.name ?? '')
+        .filter(Boolean),
+    [data.stages, table],
+  );
 
   function resolveAdvisorId(rawAdvisor: string): string | null {
     const q = rawAdvisor.trim().toLowerCase();
@@ -65,25 +78,34 @@ export function ImportModal({
     return match ? (match.uid ?? match.id) : null;
   }
 
+  function loadSheetRows(wb: WorkbookSheetResult, sheetName: string) {
+    const parsed = wb.readSheetByName(sheetName);
+    if (!parsed.length) throw new Error('La hoja seleccionada está vacía o no tiene filas con datos.');
+    if (parsed.length > 2000) {
+      throw new Error('Dividí el archivo en lotes de hasta 2.000 filas.');
+    }
+    const cols = Object.keys(parsed[0] ?? {});
+    const auto = autoMapColumns(cols, fields, table, parsed.slice(0, 30));
+    setSelectedSheet(sheetName);
+    setRows(parsed);
+    setMapping(auto.mapping);
+    setCombineNameWith(auto.combineNameWith);
+    setExtraMapping(auto.extraMapping);
+    return parsed.length;
+  }
+
   async function chooseFile(file: File | undefined) {
     if (!file) return;
     setBusy(true);
     try {
-      const parsed = await readSheet(file);
-      if (!parsed.length) throw new Error('El archivo está vacío o no tiene filas con datos.');
-      if (parsed.length > 2000) {
-        throw new Error('Dividí el archivo en lotes de hasta 2.000 filas.');
-      }
-      const cols = Object.keys(parsed[0] ?? {});
-      const auto = autoMapColumns(cols, fields, table);
-
+      const wb = await readWorkbookSheets(file);
+      const defaultSheet = wb.sheetNames[0];
+      const count = loadSheetRows(wb, defaultSheet);
+      setWorkbook(wb);
+      setSheetNames(wb.sheetNames);
       setFileName(file.name);
-      setRows(parsed);
-      setMapping(auto.mapping);
-      setCombineNameWith(auto.combineNameWith);
-      setExtraMapping(auto.extraMapping);
       toast.success(
-        `Archivo leído (${parsed.length} filas). Revisá la asignación de columnas y la vista previa.`,
+        `Archivo leído (${count} filas). Revisá la asignación de columnas y las correcciones automáticas.`,
       );
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'No se pudo leer el archivo.');
@@ -96,28 +118,38 @@ export function ImportModal({
     () =>
       rows.map((r, i) => {
         try {
+          const result = importPayload(r, fields, mapping, {
+            combineNameWith,
+            extraMapping,
+            resolveAdvisorId,
+            table,
+            validStageNames,
+          });
           return {
             row: i + 2,
-            payload: importPayload(r, fields, mapping, {
-              combineNameWith,
-              extraMapping,
-              resolveAdvisorId,
-            }),
+            payload: result.payload,
+            cleanedCount: result.cleanedChanges.length,
             error: '',
           };
         } catch (err) {
           return {
             row: i + 2,
             payload: null as Record<string, JsonValue> | null,
+            cleanedCount: 0,
             error: err instanceof Error ? err.message : 'Fila inválida',
           };
         }
       }),
-    [rows, fields, mapping, combineNameWith, extraMapping, data.profiles],
+    [rows, fields, mapping, combineNameWith, extraMapping, data.profiles, table, validStageNames],
   );
 
   const importErrors = useMemo(
     () => validation.filter((v) => v.error),
+    [validation],
+  );
+
+  const totalAutoCleaned = useMemo(
+    () => validation.reduce((acc, item) => acc + item.cleanedCount, 0),
     [validation],
   );
 
@@ -174,6 +206,9 @@ export function ImportModal({
   function resetAndClose() {
     if (busy) return;
     setFileName('');
+    setWorkbook(null);
+    setSheetNames([]);
+    setSelectedSheet('');
     setRows([]);
     setMapping({});
     setCombineNameWith('');
@@ -194,6 +229,9 @@ export function ImportModal({
         `Importación lista: ${res.inserted} nuevas, ${res.updated} actualizadas, ${res.skipped} omitidas.`,
       );
       setFileName('');
+      setWorkbook(null);
+      setSheetNames([]);
+      setSelectedSheet('');
       setRows([]);
       onClose();
     } catch (err) {
@@ -208,13 +246,13 @@ export function ImportModal({
       open={open}
       onClose={resetAndClose}
       title={`Importar ${table === 'brands' ? 'marcas' : 'contactos / leads'}`}
-      description="Subí un archivo CSV o Excel (.xlsx). Detectamos automáticamente cada columna y podés verificar la vista previa antes de guardar."
+      description="Subí un archivo CSV o Excel (.xlsx). Detectamos cada columna, corregimos datos mal ubicados y podés verificar la vista previa antes de guardar."
       maxWidth="max-w-5xl"
     >
       <div className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3 p-3.5 rounded-md bg-secondary/60">
           <span className="text-xs text-muted-foreground">
-            Acepta fechas <strong>AAAA-MM-DD</strong> o <strong>DD/MM/AAAA</strong>, números con moneda (`$`, `ARS`) y archivos con <strong>Nombre</strong> + <strong>Apellido</strong> separados.
+            Acepta fechas <strong>AAAA-MM-DD</strong>, <strong>DD/MM/AAAA</strong> o seriales de Excel, números con moneda (`$`, `ARS`, `15k`) y reubica automáticamente mails o redes sociales en columnas equivocadas.
           </span>
           <Button
             variant="outline"
@@ -243,13 +281,34 @@ export function ImportModal({
               void chooseFile(file);
             }}
           />
+          {workbook && sheetNames.length > 1 && (
+            <select
+              aria-label="Hoja del Excel"
+              className="field w-auto h-9 text-xs"
+              value={selectedSheet}
+              onChange={(e) => {
+                try {
+                  const count = loadSheetRows(workbook, e.target.value);
+                  toast.success(`Hoja "${e.target.value}" cargada (${count} filas).`);
+                } catch (err) {
+                  toast.error(err instanceof Error ? err.message : 'La hoja seleccionada no tiene filas válidas.');
+                }
+              }}
+            >
+              {sheetNames.map((s) => (
+                <option key={s} value={s}>
+                  Hoja: {s}
+                </option>
+              ))}
+            </select>
+          )}
           {fileName && (
             <Button
               type="button"
               size="sm"
               variant="outline"
               onClick={() => {
-                const auto = autoMapColumns(columns, fields, table);
+                const auto = autoMapColumns(columns, fields, table, rows.slice(0, 30));
                 setMapping(auto.mapping);
                 setCombineNameWith(auto.combineNameWith);
                 setExtraMapping(auto.extraMapping);
@@ -267,8 +326,13 @@ export function ImportModal({
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs bg-secondary/40 px-3 py-2 rounded-md border">
               <div className="flex flex-wrap items-center gap-3">
                 <span className="font-semibold">
-                  {rows.length} filas detectadas · {mappedColumnsCount} de {columns.length} columnas del archivo asignadas
+                  {rows.length} filas detectadas · {mappedColumnsCount} de {columns.length} columnas asignadas
                 </span>
+                {totalAutoCleaned > 0 && (
+                  <span className="text-primary font-medium">
+                    · {totalAutoCleaned} correcciones y reubicaciones automáticas aplicadas
+                  </span>
+                )}
                 {unmappedSpreadsheetCols.length > 0 && (
                   <span className="text-muted-foreground">
                     Sin asignar: {unmappedSpreadsheetCols.slice(0, 4).join(', ')}

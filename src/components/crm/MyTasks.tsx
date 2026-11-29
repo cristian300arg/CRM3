@@ -48,6 +48,7 @@ import {
   PageTitle,
   Pager,
   Status,
+  WorkspaceTabs,
 } from './Common';
 import { EditorModal } from './EditorModal';
 
@@ -808,7 +809,7 @@ export function MyTasks() {
   return (
     <>
       <PageTitle
-        eyebrow="COLA DE TAREAS · HUBSPOT + PIPEDRIVE"
+        eyebrow="TAREAS Y SEGUIMIENTOS"
         title="Cola de tareas"
         description="Cola secuencial ordenada por vencimiento y prioridad. Trabajá contacto por contacto sin perder seguimiento."
         actions={
@@ -829,6 +830,15 @@ export function MyTasks() {
             </Button>
           </>
         }
+      />
+
+      <WorkspaceTabs
+        activePath="/mis-tareas"
+        onNavigate={navigate}
+        items={[
+          { path: '/mis-tareas', label: 'Cola de tareas' },
+          { path: '/tareas', label: 'Tareas generales' },
+        ]}
       />
 
       {/* Solapas superiores de Cola de tareas */}

@@ -196,6 +196,7 @@ export type RecordData = {
   default_area?: CrmArea;
   whatsapp_number?: string;
   instagram_handle?: string;
+  avatar_url?: string | null;
   active?: boolean;
   added_by?: string;
   kind?: 'brand' | 'investor' | 'opportunity' | string;
@@ -353,6 +354,31 @@ export function safeExternalUrl(rawUrl: string | undefined | null): string | nul
   } catch {
     return null;
   }
+}
+
+export function safeAvatarUrl(rawUrl: string | undefined | null): string | null {
+  if (!rawUrl || typeof rawUrl !== 'string') return null;
+  const trimmed = rawUrl.trim();
+  if (!trimmed || trimmed.length > 200_000) return null;
+  if (/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(trimmed)) {
+    return trimmed;
+  }
+  if (/^https:\/\/.+/i.test(trimmed)) {
+    try {
+      const parsed = new URL(trimmed);
+      if (parsed.protocol === 'https:') return parsed.toString();
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
+export function userInitials(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return 'GM';
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
 }
 
 export function fieldValue(record: RecordData, key: string): string {

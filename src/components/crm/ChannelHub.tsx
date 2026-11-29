@@ -38,7 +38,8 @@ import {
   type CrmArea,
   type RecordData,
 } from '../../lib/crm/model';
-import { Button, ConfirmDialog, Empty, Loading, Modal, PageTitle, Pager } from './Common';
+import { EmailChannelIcon, InstagramBrandIcon, WhatsAppBrandIcon } from './BrandIcons';
+import { Button, ConfirmDialog, Empty, Loading, Modal, PageTitle, Pager, WorkspaceTabs } from './Common';
 import { MediaAttachmentPicker } from './MediaAttachmentPicker';
 import {
   mapStoredAttachments,
@@ -53,7 +54,7 @@ function localDateTime(val?: string | null): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
-export function ChannelHub() {
+export function ChannelHub({ mode = 'all' }: { mode?: 'all' | 'mails' }) {
   const {
     access,
     data,
@@ -63,6 +64,7 @@ export function ChannelHub() {
     clearWorkspaceToken,
     myChannels,
     authorName,
+    path,
     navigate,
     refreshTables,
     openBubbleItem,
@@ -85,7 +87,9 @@ export function ChannelHub() {
   );
 
   // Channel & filters
-  const [channelFilter, setChannelFilter] = useState<'all' | Channel>('all');
+  const [channelFilter, setChannelFilter] = useState<'all' | Channel>(
+    mode === 'mails' ? 'email' : 'all',
+  );
   const [directionFilter, setDirectionFilter] = useState<'all' | 'sent' | 'received'>('all');
   const [mediaFilter, setMediaFilter] = useState<'all' | 'text' | 'image' | 'audio' | 'other'>('all');
   const [sectorFilter, setSectorFilter] = useState<'all' | CrmArea>('all');
@@ -107,6 +111,9 @@ export function ChannelHub() {
   const [registerOpen, setRegisterOpen] = useState<RecordData | null | false>(false);
   const [regChannel, setRegChannel] = useState<Channel>('whatsapp');
   const [regEntity, setRegEntity] = useState('');
+  const [regArea, setRegArea] = useState<CrmArea>(myChannels.defaultArea);
+  const [regSenderAccount, setRegSenderAccount] = useState('');
+  const [regSenderTouched, setRegSenderTouched] = useState(false);
   const [regAttachments, setRegAttachments] = useState<PendingAttachment[]>([]);
   const [removingMsg, setRemovingMsg] = useState<RecordData | null>(null);
   const [busy, setBusy] = useState(false);
@@ -179,19 +186,38 @@ export function ChannelHub() {
         clearWorkspaceToken();
         const fresh = await connectGmail();
         if (fresh) {
-          const rows = await fetchRecentGmailMessages(fresh, access.email, {
-            label:
+          try {
+            const label =
               directionFilter === 'sent'
                 ? 'SENT'
                 : directionFilter === 'received'
                   ? 'INBOX'
-                  : 'ALL',
-            query: overrideQuery ?? liveGmailQuery,
-            maxResults: 25,
-          });
-          setLiveGmailItems(rows);
-          return;
+                  : 'ALL';
+            const rows = await fetchRecentGmailMessages(fresh, access.email, {
+              label,
+              query: overrideQuery ?? liveGmailQuery,
+              maxResults: 25,
+            });
+            setLiveGmailItems(rows);
+            return;
+          } catch (retryErr) {
+            if (retryErr instanceof Error && retryErr.message === 'GMAIL_MISSING_SCOPES') {
+              toast.error('La cuenta Google no tiene permisos de Gmail. Tocá "Autorizar permisos".');
+            } else {
+              toast.error(
+                retryErr instanceof Error
+                  ? retryErr.message
+                  : 'No se pudieron leer tus correos de Gmail.',
+              );
+            }
+            return;
+          }
         }
+        return;
+      }
+      if (err instanceof Error && err.message === 'GMAIL_MISSING_SCOPES') {
+        toast.error('La cuenta Google no tiene permisos de Gmail. Tocá "Autorizar permisos".');
+        return;
       }
       toast.error(err instanceof Error ? err.message : 'No se pudieron leer tus correos de Gmail.');
     } finally {
@@ -250,12 +276,22 @@ export function ChannelHub() {
     }
   }
 
+  function defaultSenderForChannel(ch: Channel): string {
+    if (ch === 'email') return myChannels.email;
+    if (ch === 'whatsapp') return myChannels.whatsapp;
+    return myChannels.instagram ? `@${myChannels.instagram.replace(/^@/, '')}` : '';
+  }
+
   function openNewMessageModal(defaultChannel?: Channel) {
     const ch = defaultChannel ?? (channelFilter === 'all' ? 'whatsapp' : channelFilter);
     setRegChannel(ch);
     const firstBrand = data.brands[0]?.id ? `b:${data.brands[0].id}` : '';
     const firstInvestor = data.investors[0]?.id ? `i:${data.investors[0].id}` : '';
-    setRegEntity(firstBrand || firstInvestor);
+    const entity = firstBrand || firstInvestor;
+    setRegEntity(entity);
+    setRegArea(entity.startsWith('i:') ? 'ventas' : myChannels.defaultArea);
+    setRegSenderAccount(defaultSenderForChannel(ch));
+    setRegSenderTouched(false);
     setRegAttachments([]);
     setRegisterOpen(null);
   }
@@ -265,9 +301,17 @@ export function ChannelHub() {
       msg.channel === 'whatsapp' || msg.channel === 'instagram' ? msg.channel : 'email'
     ) as Channel;
     setRegChannel(ch);
-    setRegEntity(
-      msg.brand_id ? `b:${msg.brand_id}` : msg.investor_id ? `i:${msg.investor_id}` : '',
+    const entity = msg.brand_id ? `b:${msg.brand_id}` : msg.investor_id ? `i:${msg.investor_id}` : '';
+    setRegEntity(entity);
+    setRegArea(
+      msg.area === 'ventas' || msg.area === 'formato'
+        ? msg.area
+        : entity.startsWith('i:')
+          ? 'ventas'
+          : myChannels.defaultArea,
     );
+    setRegSenderAccount(msg.sender_account ?? '');
+    setRegSenderTouched(true);
     setRegAttachments([]);
     setRegisterOpen(msg);
   }
@@ -288,9 +332,7 @@ export function ChannelHub() {
       const direction = (String(f.get('direction') ?? 'sent') === 'received'
         ? 'received'
         : 'sent') as 'sent' | 'received';
-      const area = (String(f.get('area') ?? myChannels.defaultArea) === 'ventas'
-        ? 'ventas'
-        : 'formato') as CrmArea;
+      const area = regArea;
       const rawOccurred = String(f.get('occurred_at') ?? '');
       const senderDefault =
         regChannel === 'email'
@@ -298,9 +340,9 @@ export function ChannelHub() {
           : regChannel === 'whatsapp'
             ? myChannels.whatsapp || access.email
             : myChannels.instagram
-              ? `@${myChannels.instagram}`
+              ? `@${myChannels.instagram.replace(/^@/, '')}`
               : access.email;
-      const senderAccount = String(f.get('sender_account') ?? senderDefault).trim();
+      const senderAccount = regSenderAccount.trim();
       const convId =
         current?.conversation_id ?? (await ensureConversation(access, kind, entityId, regChannel));
 
@@ -572,12 +614,18 @@ export function ChannelHub() {
 
   const pageRows = enrichedMessages.slice(page * 50, page * 50 + 50);
 
+  const isMailsMode = mode === 'mails';
+
   return (
     <>
       <PageTitle
-        eyebrow="COMUNICACIONES"
-        title="Canales y mensajes"
-        description="Elegí un canal para ver todos los mensajes enviados y recibidos: textos, imágenes, audios, videos y archivos."
+        eyebrow={isMailsMode ? 'MAILS Y GMAIL EN VIVO' : 'CANALES CONECTADOS'}
+        title={isMailsMode ? 'Mails (Gmail)' : 'Canales'}
+        description={
+          isMailsMode
+            ? 'Bandeja de correo Gmail en vivo, historial de correos del CRM, envíos con adjuntos y vinculación a fichas.'
+            : 'Elegí un canal para ver y responder mensajes de WhatsApp, Instagram y Gmail en un solo lugar.'
+        }
         actions={
           <div className="flex flex-wrap gap-2">
             <Button variant="outline" size="sm" onClick={() => setShowConfig((v) => !v)}>
@@ -585,7 +633,7 @@ export function ChannelHub() {
               {showConfig ? 'Ocultar configuración' : 'Configurar mis cuentas'}
             </Button>
             <Button
-              variant="outline"
+              variant={isMailsMode ? 'primary' : 'outline'}
               size="sm"
               onClick={() => {
                 const firstBrand = data.brands[0]?.id ? `b:${data.brands[0].id}` : '';
@@ -598,12 +646,32 @@ export function ChannelHub() {
               <Send size={15} />
               Enviar por Gmail
             </Button>
-            <Button size="sm" onClick={() => openNewMessageModal()}>
+            <Button
+              variant={isMailsMode ? 'outline' : 'primary'}
+              size="sm"
+              onClick={() => openNewMessageModal(isMailsMode ? 'email' : undefined)}
+            >
               <Plus size={15} />
               Registrar mensaje / multimedia
             </Button>
           </div>
         }
+      />
+
+      <WorkspaceTabs
+        activePath={
+          isMailsMode
+            ? '/mails'
+            : path === '/canales'
+              ? '/canales'
+              : '/comunicaciones'
+        }
+        onNavigate={navigate}
+        items={[
+          { path: '/canales', label: 'Canales' },
+          { path: '/comunicaciones', label: 'Conversaciones' },
+          { path: '/mails', label: 'Solo Mails (Gmail)' },
+        ]}
       />
 
       {/* Barra de sincronización automática omnicanal */}
@@ -688,6 +756,7 @@ export function ChannelHub() {
       )}
 
       {/* Opciones de canales interactivas */}
+      {!isMailsMode && (
       <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3 mb-5">
         <button
           type="button"
@@ -734,7 +803,7 @@ export function ChannelHub() {
           <div>
             <div className="flex items-center justify-between gap-2 mb-1">
               <span className="inline-flex items-center gap-2 font-semibold text-sm">
-                <Mail size={16} className="text-primary" />
+                <EmailChannelIcon size={24} />
                 Correo (Gmail)
               </span>
               <span className="badge" data-tone={gmailToken ? 'success' : 'warning'}>
@@ -796,7 +865,7 @@ export function ChannelHub() {
           <div>
             <div className="flex items-center justify-between gap-2 mb-1">
               <span className="inline-flex items-center gap-2 font-semibold text-sm">
-                <MessageCircle size={16} className="text-primary" />
+                <WhatsAppBrandIcon size={24} />
                 WhatsApp Business
               </span>
               <span className="badge" data-tone={myChannels.whatsapp ? 'success' : 'warning'}>
@@ -854,7 +923,7 @@ export function ChannelHub() {
           <div>
             <div className="flex items-center justify-between gap-2 mb-1">
               <span className="inline-flex items-center gap-2 font-semibold text-sm">
-                <Instagram size={16} className="text-primary" />
+                <InstagramBrandIcon size={24} />
                 Instagram
               </span>
               <span className="badge" data-tone={myChannels.instagram ? 'success' : 'warning'}>
@@ -888,6 +957,7 @@ export function ChannelHub() {
           </div>
         </div>
       </div>
+      )}
 
       {/* Configuración rápida de mis cuentas (colapsable) */}
       {showConfig && (
@@ -915,7 +985,7 @@ export function ChannelHub() {
                 className="field"
                 value={igInput}
                 onChange={(e) => setIgInput(e.target.value)}
-                placeholder="@usuario.300argentina"
+                placeholder="@usuario.gmotions"
               />
             </div>
             <div>
@@ -1439,7 +1509,11 @@ export function ChannelHub() {
         }
         description="Guardá textos, capturas/imágenes, notas de voz/audios, videos o documentos en el canal correspondiente."
       >
-        <form onSubmit={handleSaveChannelMessage} className="space-y-4">
+        <form
+          key={registerOpen ? registerOpen.id : 'new-channel-msg'}
+          onSubmit={handleSaveChannelMessage}
+          className="space-y-4"
+        >
           <div className="grid sm:grid-cols-2 gap-4">
             <div>
               <label className="field-label" htmlFor="hub-msg-channel">
@@ -1450,7 +1524,13 @@ export function ChannelHub() {
                 className="field"
                 value={regChannel}
                 disabled={Boolean(registerOpen)}
-                onChange={(e) => setRegChannel(e.target.value as Channel)}
+                onChange={(e) => {
+                  const nextCh = e.target.value as Channel;
+                  setRegChannel(nextCh);
+                  if (!registerOpen && !regSenderTouched) {
+                    setRegSenderAccount(defaultSenderForChannel(nextCh));
+                  }
+                }}
               >
                 <option value="whatsapp">WhatsApp Business</option>
                 <option value="instagram">Instagram</option>
@@ -1483,7 +1563,13 @@ export function ChannelHub() {
                 id="hub-msg-entity"
                 className="field"
                 value={regEntity}
-                onChange={(e) => setRegEntity(e.target.value)}
+                onChange={(e) => {
+                  const nextEntity = e.target.value;
+                  setRegEntity(nextEntity);
+                  if (!registerOpen) {
+                    setRegArea(nextEntity.startsWith('i:') ? 'ventas' : myChannels.defaultArea);
+                  }
+                }}
                 required
               >
                 <option value="">Seleccioná una ficha…</option>
@@ -1516,13 +1602,8 @@ export function ChannelHub() {
                 id="hub-msg-area"
                 name="area"
                 className="field"
-                defaultValue={
-                  registerOpen
-                    ? registerOpen.area ?? myChannels.defaultArea
-                    : regEntity.startsWith('i:')
-                      ? 'ventas'
-                      : myChannels.defaultArea
-                }
+                value={regArea}
+                onChange={(e) => setRegArea(e.target.value as CrmArea)}
               >
                 <option value="formato">Formato</option>
                 <option value="ventas">Ventas</option>
@@ -1539,17 +1620,11 @@ export function ChannelHub() {
                 id="hub-msg-account"
                 name="sender_account"
                 className="field"
-                defaultValue={
-                  registerOpen
-                    ? registerOpen.sender_account ?? ''
-                    : regChannel === 'email'
-                      ? myChannels.email
-                      : regChannel === 'whatsapp'
-                        ? myChannels.whatsapp
-                        : myChannels.instagram
-                          ? `@${myChannels.instagram}`
-                          : ''
-                }
+                value={regSenderAccount}
+                onChange={(e) => {
+                  setRegSenderTouched(true);
+                  setRegSenderAccount(e.target.value);
+                }}
                 placeholder="Ej: +54 9 11…, @usuario o email"
               />
             </div>
@@ -1805,7 +1880,7 @@ export function ChannelHub() {
               name="subject"
               className="field"
               required
-              placeholder="300 ARGENTINA · Seguimiento"
+              placeholder="GMOTIONS · Seguimiento"
             />
           </div>
 

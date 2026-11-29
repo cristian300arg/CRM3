@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Eye } from 'lucide-react';
 import { useCrm } from '../../lib/crm/CrmContext';
 import { dateLabel, type RecordData } from '../../lib/crm/model';
-import { Button, Empty, Modal, PageTitle, Pager } from './Common';
+import { Button, Empty, Modal, PageTitle, Pager, WorkspaceTabs } from './Common';
 
 export const tableLabels: Record<string, string> = {
   brands: 'Marcas',
@@ -20,7 +20,7 @@ export const tableLabels: Record<string, string> = {
 };
 
 export function Activity({ recordId }: { recordId?: string }) {
-  const { data, authorName } = useCrm();
+  const { data, authorName, navigate } = useCrm();
   const [page, setPage] = useState(0);
   const [selected, setSelected] = useState<RecordData | null>(null);
 
@@ -32,11 +32,22 @@ export function Activity({ recordId }: { recordId?: string }) {
   return (
     <>
       {!recordId && (
-        <PageTitle
-          eyebrow="TRAZABILIDAD"
-          title="Historial de actividad"
-          description="Auditoría completa de quién cambió qué y cuándo."
-        />
+        <>
+          <PageTitle
+            eyebrow="TRAZABILIDAD"
+            title="Historial de actividad"
+            description="Auditoría completa de quién cambió qué y cuándo."
+          />
+          <WorkspaceTabs
+            activePath="/actividad"
+            onNavigate={navigate}
+            items={[
+              { path: '/reportes', label: 'Reportes y exportación' },
+              { path: '/panel-comercial', label: 'Dashboard comercial' },
+              { path: '/actividad', label: 'Historial de actividad' },
+            ]}
+          />
+        </>
       )}
 
       <div className="panel overflow-hidden">

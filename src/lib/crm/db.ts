@@ -79,25 +79,51 @@ function serializeDoc(id: string, data: DocumentData): RecordData {
   return out as RecordData;
 }
 
+function safeFiniteNumber(val: unknown, max?: number): number {
+  const n = Number(val ?? 0);
+  if (!Number.isFinite(n) || n < 0) return 0;
+  return max !== undefined ? Math.min(max, n) : n;
+}
+
+function isPlainObject(val: unknown): val is Record<string, unknown> {
+  if (typeof val !== 'object' || val === null || Array.isArray(val)) return false;
+  const proto = Object.getPrototypeOf(val);
+  return proto === Object.prototype || proto === null;
+}
+
+function cleanAuditValue(v: unknown, depth = 0): JsonValue | undefined {
+  if (v === undefined) return undefined;
+  if (v === null || typeof v === 'boolean' || typeof v === 'string') return v;
+  if (typeof v === 'number') return Number.isFinite(v) ? v : 0;
+  if (v instanceof Timestamp) return v.toDate().toISOString();
+  if (depth >= 3) return undefined;
+  if (Array.isArray(v)) {
+    return v
+      .slice(0, 50)
+      .map((item) => cleanAuditValue(item, depth + 1) ?? null);
+  }
+  if (isPlainObject(v)) {
+    const nested: { [key: string]: JsonValue } = {};
+    for (const [nk, nv] of Object.entries(v)) {
+      const cleaned = cleanAuditValue(nv, depth + 1);
+      if (cleaned !== undefined) {
+        nested[nk] = cleaned;
+      }
+    }
+    return nested;
+  }
+  // Skip Firestore FieldValue sentinels (e.g. serverTimestamp()) or class instances
+  return undefined;
+}
+
 function cleanAuditData(obj: Record<string, unknown> | null): { [key: string]: JsonValue } | null {
   if (!obj) return null;
   const cleaned: { [key: string]: JsonValue } = {};
   for (const [k, v] of Object.entries(obj)) {
     if (k === 'member_emails' || k === 'visible_to' || v === undefined) continue;
-    if (v instanceof Timestamp) {
-      cleaned[k] = v.toDate().toISOString();
-    } else if (v === null || typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean') {
-      cleaned[k] = v;
-    } else if (Array.isArray(v)) {
-      cleaned[k] = v.slice(0, 50).map((item) => (item === undefined ? null : (item as JsonValue)));
-    } else if (typeof v === 'object') {
-      const nested: { [key: string]: JsonValue } = {};
-      for (const [nk, nv] of Object.entries(v as Record<string, unknown>)) {
-        if (nv !== undefined) {
-          nested[nk] = (nv instanceof Timestamp ? nv.toDate().toISOString() : nv) as JsonValue;
-        }
-      }
-      cleaned[k] = nested;
+    const sanitized = cleanAuditValue(v, 0);
+    if (sanitized !== undefined) {
+      cleaned[k] = sanitized;
     }
   }
   return cleaned;
@@ -234,8 +260,12 @@ export async function authorizeAndBootstrap(user: User): Promise<CrmSessionAcces
       const membersChanged =
         prevMembers.length !== memberEmails.length ||
         memberEmails.some((m) => !prevMembers.includes(m));
-      if (membersChanged) {
+      const emailChanged =
+        typeof existingProfile.email !== 'string' ||
+        existingProfile.email.trim().toLowerCase() !== email;
+      if (membersChanged || emailChanged) {
         await updateDoc(profileRef, {
+          ...(emailChanged ? { email } : {}),
           member_emails: memberEmails,
           updated_at: serverTimestamp(),
         });
@@ -424,7 +454,13 @@ export async function publishMyGoogleCalendarSnapshot(
         updated_at: serverTimestamp(),
       });
     } else {
+      const existingData = existing.data();
+      const lowerEmail = access.email.toLowerCase();
+      const emailChanged =
+        typeof existingData.email !== 'string' ||
+        existingData.email.trim().toLowerCase() !== lowerEmail;
       await updateDoc(ref, {
+        ...(emailChanged ? { email: lowerEmail } : {}),
         display_name: access.displayName.trim().slice(0, 120) || access.email,
         busy_slots: busySlots,
         window_start: windowStart.slice(0, 64),
@@ -510,8 +546,8 @@ export async function saveBrand(
     sector: String(payload.sector ?? '').trim().slice(0, 120),
     province: String(payload.province ?? '').trim().slice(0, 120),
     status: String(payload.status ?? 'Nueva candidata').trim().slice(0, 120) || 'Nueva candidata',
-    own_branches: Math.max(0, Math.min(100000, Number(payload.own_branches ?? 0) || 0)),
-    franchises: Math.max(0, Math.min(100000, Number(payload.franchises ?? 0) || 0)),
+    own_branches: safeFiniteNumber(payload.own_branches, 100000),
+    franchises: safeFiniteNumber(payload.franchises, 100000),
     first_contact: payload.first_contact ? String(payload.first_contact).slice(0, 32) : null,
     in_sales: Boolean(payload.in_sales),
     details: sanitizeDetails(payload.details),
@@ -566,8 +602,8 @@ export async function saveInvestor(
     city: String(payload.city ?? '').trim().slice(0, 120),
     province: String(payload.province ?? '').trim().slice(0, 120),
     status: String(payload.status ?? 'Nuevo interesado').trim().slice(0, 120) || 'Nuevo interesado',
-    capital: Math.max(0, Number(payload.capital ?? 0) || 0),
-    advisor_id: payload.advisor_id ? String(payload.advisor_id).trim() : null,
+    capital: safeFiniteNumber(payload.capital),
+    advisor_id: payload.advisor_id ? String(payload.advisor_id).trim().slice(0, 128) || null : null,
     details: sanitizeDetails(payload.details),
     member_emails: memberEmails,
     updated_by: access.uid,
@@ -615,10 +651,10 @@ export async function saveContact(
   const memberEmails = await fetchMemberEmails(access.email);
 
   const normalized = {
-    name: String(payload.name ?? '').trim(),
-    position: String(payload.position ?? '').trim(),
-    email: String(payload.email ?? '').trim(),
-    phone: String(payload.phone ?? '').trim(),
+    name: String(payload.name ?? '').trim().slice(0, 160),
+    position: String(payload.position ?? '').trim().slice(0, 120),
+    email: String(payload.email ?? '').trim().slice(0, 200),
+    phone: String(payload.phone ?? '').trim().slice(0, 80),
     member_emails: memberEmails,
     updated_by: access.uid,
   };
@@ -686,21 +722,21 @@ export async function saveTask(
       : null;
 
   const normalized = {
-    brand_id: payload.brand_id ? String(payload.brand_id) : null,
-    investor_id: payload.investor_id ? String(payload.investor_id) : null,
+    brand_id: payload.brand_id ? String(payload.brand_id).trim() || null : null,
+    investor_id: payload.investor_id ? String(payload.investor_id).trim() || null : null,
     title: String(payload.title ?? '').trim().slice(0, 200),
     description: String(payload.description ?? '').trim().slice(0, 4000),
-    due_at: String(payload.due_at ?? new Date().toISOString()).slice(0, 64),
+    due_at: String(payload.due_at || new Date().toISOString()).slice(0, 64),
     remind_at: payload.remind_at ? String(payload.remind_at).slice(0, 64) : null,
     priority: (['Alta', 'Media', 'Baja'].includes(String(payload.priority))
       ? String(payload.priority)
       : 'Media') as 'Alta' | 'Media' | 'Baja',
     status,
     task_type: taskType,
-    opportunity_id: payload.opportunity_id ? String(payload.opportunity_id) : null,
+    opportunity_id: payload.opportunity_id ? String(payload.opportunity_id).trim() || null : null,
     outcome: payload.outcome ? String(payload.outcome).trim().slice(0, 1000) : null,
     completed_at: completedAt,
-    assignee_id: payload.assignee_id ? String(payload.assignee_id) : null,
+    assignee_id: payload.assignee_id ? String(payload.assignee_id).trim() || null : null,
     member_emails: memberEmails,
     updated_by: access.uid,
   };
@@ -765,17 +801,17 @@ export async function saveOpportunity(
     brand_id: payload.brand_id ? String(payload.brand_id).trim() : null,
     franchise_name: String(payload.franchise_name ?? '').trim().slice(0, 200),
     title: String(payload.title ?? '').trim().slice(0, 200),
-    estimated_investment: Math.max(0, Number(payload.estimated_investment ?? 0) || 0),
-    franchise_fee: Math.max(0, Number(payload.franchise_fee ?? 0) || 0),
+    estimated_investment: safeFiniteNumber(payload.estimated_investment),
+    franchise_fee: safeFiniteNumber(payload.franchise_fee),
     stage,
     outcome_status: outcomeStatus,
-    probability: Math.max(0, Math.min(100, Number(payload.probability ?? 0) || 0)),
+    probability: safeFiniteNumber(payload.probability, 100),
     expected_close_date: payload.expected_close_date
       ? String(payload.expected_close_date).trim().slice(0, 32)
       : null,
     next_action: String(payload.next_action ?? '').trim().slice(0, 400),
     observations: String(payload.observations ?? '').trim().slice(0, 4000),
-    owner_id: payload.owner_id ? String(payload.owner_id).trim() : null,
+    owner_id: payload.owner_id ? String(payload.owner_id).trim() || null : null,
     member_emails: memberEmails,
     updated_by: access.uid,
   };
@@ -835,10 +871,10 @@ export async function saveCall(
     phone: String(payload.phone ?? '').trim().slice(0, 80),
     direction: (payload.direction === 'inbound' ? 'inbound' : 'outbound') as 'outbound' | 'inbound',
     outcome: String(payload.outcome ?? 'Contestó').trim().slice(0, 120) || 'Contestó',
-    occurred_at: String(payload.occurred_at ?? new Date().toISOString()).slice(0, 64),
-    duration_minutes: Math.max(0, Math.min(600, Number(payload.duration_minutes ?? 0) || 0)),
+    occurred_at: String(payload.occurred_at || new Date().toISOString()).slice(0, 64),
+    duration_minutes: safeFiniteNumber(payload.duration_minutes, 600),
     notes: String(payload.notes ?? '').trim().slice(0, 4000),
-    follow_up_task_id: payload.follow_up_task_id ? String(payload.follow_up_task_id).trim() : null,
+    follow_up_task_id: payload.follow_up_task_id ? String(payload.follow_up_task_id).trim() || null : null,
     member_emails: memberEmails,
     updated_by: access.uid,
   };
@@ -930,14 +966,14 @@ export async function saveMeeting(
     investor_id: investorId,
     title: String(payload.title ?? '').trim().slice(0, 200),
     description: String(payload.description ?? '').trim().slice(0, 4000),
-    starts_at: String(payload.starts_at ?? new Date().toISOString()).slice(0, 64),
+    starts_at: String(payload.starts_at || new Date().toISOString()).slice(0, 64),
     ends_at: payload.ends_at ? String(payload.ends_at).slice(0, 64) : null,
     location: String(payload.location ?? '').trim().slice(0, 240),
     status: (['Pendiente', 'Realizada', 'Cancelada'].includes(String(payload.status))
       ? String(payload.status)
       : 'Pendiente') as 'Pendiente' | 'Realizada' | 'Cancelada',
     area,
-    assignee_id: payload.assignee_id ? String(payload.assignee_id) : null,
+    assignee_id: payload.assignee_id ? String(payload.assignee_id).trim() || null : null,
     google_event_id: payload.google_event_id
       ? String(payload.google_event_id).trim().slice(0, 200)
       : null,
@@ -1235,6 +1271,7 @@ export async function saveMessage(
     params.existing_attachment_count !== undefined
       ? totalAttachmentCount
       : Math.min(20, Number(prevData?.attachment_count ?? 0) + newAttachments.length);
+  const occurredAt = params.occurred_at || prevData?.occurred_at || new Date().toISOString();
   const updatePayload = {
     brand_id: params.brand_id,
     investor_id: params.investor_id,
@@ -1242,7 +1279,7 @@ export async function saveMessage(
     direction: params.direction,
     subject: params.subject.trim().slice(0, 300),
     content,
-    occurred_at: params.occurred_at,
+    occurred_at: occurredAt,
     attachment_name: derivedAttachmentName ? derivedAttachmentName.slice(0, 255) : null,
     message_type:
       newAttachments.length > 0
@@ -1273,7 +1310,11 @@ export async function saveMessage(
     );
   }
 
-  await writeAuditLog(access, 'messages', docId, 'UPDATE', prevData, { id: docId, ...updatePayload });
+  await writeAuditLog(access, 'messages', docId, 'UPDATE', prevData, {
+    id: docId,
+    ...updatePayload,
+    updated_at: new Date().toISOString(),
+  });
   return docId;
 }
 
@@ -1290,7 +1331,7 @@ export async function saveNote(
   const docId = id || generateId();
   const ref = doc(db, 'notes', docId);
   const memberEmails = await fetchMemberEmails(access.email);
-  const content = params.content.trim();
+  const content = params.content.trim().slice(0, 10000);
   if (!content) throw new Error('La nota no puede estar vacía.');
 
   if (!id) {
@@ -1522,9 +1563,12 @@ export async function importBatchRecords(
       continue;
     }
     const key = name.toLowerCase();
+    const mappedKeys = Array.isArray(row._mappedKeys)
+      ? new Set(row._mappedKeys.map((k) => String(k)))
+      : null;
     const rawDetails =
       row.details && typeof row.details === 'object' && !Array.isArray(row.details)
-        ? row.details
+        ? (row.details as Record<string, JsonValue>)
         : {};
     const rowEmail = String(rawDetails.email ?? '').trim().toLowerCase();
     const match = byName.get(key) ?? (table === 'investors' && rowEmail ? byEmail.get(rowEmail) : undefined);
@@ -1536,28 +1580,55 @@ export async function importBatchRecords(
 
     const mergedDetails: Record<string, JsonValue> = {
       ...(match?.details ?? {}),
-      ...rawDetails,
     };
+    Object.entries(rawDetails).forEach(([k, v]) => {
+      if (v !== '' && v !== null && v !== undefined) {
+        mergedDetails[k] = v;
+      }
+    });
+
     const cappedDetails: Record<string, JsonValue> = {};
     Object.entries(mergedDetails)
       .slice(0, 40)
       .forEach(([k, v]) => {
+        if (v === '' || v === null || v === undefined) return;
         cappedDetails[k] = typeof v === 'string' ? v.slice(0, 2000) : v;
       });
 
+    const pickStr = (incoming: JsonValue | undefined, existingVal: unknown, fallback = ''): string => {
+      const inc = typeof incoming === 'string' ? incoming.trim() : '';
+      if (inc) return inc;
+      const ex = typeof existingVal === 'string' ? existingVal.trim() : '';
+      return ex || fallback;
+    };
+
+    const pickNum = (
+      fieldKey: string,
+      incoming: JsonValue | undefined,
+      existingVal: unknown,
+      maxVal?: number,
+    ): number => {
+      const incNum = safeFiniteNumber(incoming);
+      const exNum = safeFiniteNumber(existingVal);
+      const wasMapped = mappedKeys ? mappedKeys.has(fieldKey) : incoming !== undefined;
+      const chosen = !match ? incNum : wasMapped && incNum > 0 ? incNum : exNum || incNum;
+      const bounded = safeFiniteNumber(chosen, maxVal);
+      return bounded;
+    };
+
     if (table === 'brands') {
-      const statusVal = String(row.status ?? match?.status ?? 'Nueva candidata').trim().slice(0, 120) || 'Nueva candidata';
+      const statusVal = pickStr(row.status, match?.status, 'Nueva candidata').slice(0, 120) || 'Nueva candidata';
       const payload = {
         name,
-        sector: String(row.sector ?? match?.sector ?? '').trim().slice(0, 120),
-        province: String(row.province ?? match?.province ?? '').trim().slice(0, 120),
+        sector: pickStr(row.sector, match?.sector).slice(0, 120),
+        province: pickStr(row.province, match?.province).slice(0, 120),
         status: statusVal,
-        own_branches: Math.max(0, Math.min(100000, Number(row.own_branches ?? match?.own_branches ?? 0) || 0)),
-        franchises: Math.max(0, Math.min(100000, Number(row.franchises ?? match?.franchises ?? 0) || 0)),
+        own_branches: pickNum('own_branches', row.own_branches, match?.own_branches, 100000),
+        franchises: pickNum('franchises', row.franchises, match?.franchises, 100000),
         first_contact: row.first_contact
           ? String(row.first_contact).slice(0, 32)
           : (match?.first_contact ? String(match.first_contact).slice(0, 32) : null),
-        in_sales: Boolean(match?.in_sales ?? statusVal === 'Derivada al área de Ventas'),
+        in_sales: Boolean(row.in_sales || match?.in_sales || statusVal === 'Derivada al área de Ventas'),
         details: cappedDetails,
         member_emails: memberEmails,
         updated_by: access.uid,
@@ -1573,7 +1644,7 @@ export async function importBatchRecords(
         inserted++;
       }
     } else {
-      const statusVal = String(row.status ?? match?.status ?? 'Nuevo interesado').trim().slice(0, 120) || 'Nuevo interesado';
+      const statusVal = pickStr(row.status, match?.status, 'Nuevo interesado').slice(0, 120) || 'Nuevo interesado';
       const advisorId =
         row.advisor_id && typeof row.advisor_id === 'string'
           ? row.advisor_id.trim()
@@ -1581,10 +1652,10 @@ export async function importBatchRecords(
 
       const payload = {
         name,
-        city: String(row.city ?? match?.city ?? '').trim().slice(0, 120),
-        province: String(row.province ?? match?.province ?? '').trim().slice(0, 120),
+        city: pickStr(row.city, match?.city).slice(0, 120),
+        province: pickStr(row.province, match?.province).slice(0, 120),
         status: statusVal,
-        capital: Math.max(0, Number(row.capital ?? match?.capital ?? 0) || 0),
+        capital: pickNum('capital', row.capital, match?.capital),
         advisor_id: advisorId || null,
         details: cappedDetails,
         member_emails: memberEmails,
@@ -1642,6 +1713,223 @@ export async function importBatchRecords(
   return { inserted, updated, skipped };
 }
 
+export async function applyRecordCleanupBatch(
+  access: CrmSessionAccess,
+  table: 'brands' | 'investors',
+  updates: Array<{ id: string; cleaned: Record<string, JsonValue> }>,
+): Promise<number> {
+  if (updates.length === 0) return 0;
+  let applied = 0;
+
+  for (let i = 0; i < updates.length; i += 200) {
+    const chunk = updates.slice(i, i + 200);
+    const batch = writeBatch(db);
+
+    chunk.forEach(({ id, cleaned }) => {
+      const rawDetails =
+        cleaned.details && typeof cleaned.details === 'object' && !Array.isArray(cleaned.details)
+          ? (cleaned.details as Record<string, JsonValue>)
+          : {};
+      const cappedDetails: Record<string, JsonValue> = {};
+      Object.entries(rawDetails)
+        .slice(0, 40)
+        .forEach(([k, v]) => {
+          if (v === '' || v === null || v === undefined) return;
+          cappedDetails[k] = typeof v === 'string' ? v.slice(0, 2000) : v;
+        });
+
+      const name = String(cleaned.name ?? '').trim().slice(0, 200);
+      if (!name) return;
+
+      if (table === 'brands') {
+        const statusVal = String(cleaned.status ?? 'Nueva candidata').trim().slice(0, 120) || 'Nueva candidata';
+        batch.update(doc(db, 'brands', id), {
+          name,
+          sector: String(cleaned.sector ?? '').trim().slice(0, 120),
+          province: String(cleaned.province ?? '').trim().slice(0, 120),
+          status: statusVal,
+          own_branches: safeFiniteNumber(cleaned.own_branches, 100000),
+          franchises: safeFiniteNumber(cleaned.franchises, 100000),
+          first_contact: cleaned.first_contact ? String(cleaned.first_contact).slice(0, 32) : null,
+          in_sales: Boolean(cleaned.in_sales || statusVal === 'Derivada al área de Ventas'),
+          details: cappedDetails,
+          updated_by: access.uid,
+          updated_at: serverTimestamp(),
+        });
+      } else {
+        const statusVal = String(cleaned.status ?? 'Nuevo interesado').trim().slice(0, 120) || 'Nuevo interesado';
+        batch.update(doc(db, 'investors', id), {
+          name,
+          city: String(cleaned.city ?? '').trim().slice(0, 120),
+          province: String(cleaned.province ?? '').trim().slice(0, 120),
+          status: statusVal,
+          capital: safeFiniteNumber(cleaned.capital),
+          details: cappedDetails,
+          updated_by: access.uid,
+          updated_at: serverTimestamp(),
+        });
+      }
+      applied++;
+    });
+
+    try {
+      await batch.commit();
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `${table}/cleanup_batch`);
+    }
+  }
+
+  await writeAuditLog(access, table, `cleanup_${generateId().slice(0, 8)}`, 'UPDATE', null, {
+    cleanup_summary: true,
+    updated: applied,
+  });
+
+  return applied;
+}
+
+export async function clearAllInvestors(
+  access: CrmSessionAccess,
+): Promise<{ deletedInvestors: number; deletedRelated: number }> {
+  const investors = await listCollectionRaw('investors', access.email);
+  if (investors.length === 0) {
+    return { deletedInvestors: 0, deletedRelated: 0 };
+  }
+
+  const investorIds = new Set(investors.map((i) => i.id));
+  const [
+    contacts,
+    brandInvestors,
+    notes,
+    opportunities,
+    conversations,
+    messages,
+    attachments,
+    calls,
+    tasks,
+    meetings,
+  ] = await Promise.all([
+    listCollectionRaw('contacts', access.email),
+    listCollectionRaw('brand_investors', access.email),
+    listCollectionRaw('notes', access.email),
+    listCollectionRaw('opportunities', access.email),
+    listCollectionRaw('conversations', access.email),
+    listCollectionRaw('messages', access.email),
+    listCollectionRaw('message_attachments', access.email),
+    listCollectionRaw('calls', access.email),
+    listCollectionRaw('tasks', access.email),
+    listCollectionRaw('meetings', access.email),
+  ]);
+
+  const investorConvIds = new Set(
+    conversations
+      .filter((c) => c.investor_id && investorIds.has(c.investor_id) && !c.brand_id)
+      .map((c) => c.id),
+  );
+  const investorMsgIds = new Set(
+    messages
+      .filter(
+        (m) =>
+          (m.conversation_id && investorConvIds.has(m.conversation_id)) ||
+          (!m.brand_id && m.investor_id && investorIds.has(m.investor_id)),
+      )
+      .map((m) => m.id),
+  );
+
+  const ops: Array<{ kind: 'delete' | 'unlink'; col: string; id: string }> = [];
+
+  attachments.forEach((a) => {
+    if (
+      (a.message_id && investorMsgIds.has(a.message_id)) ||
+      (!a.brand_id && a.investor_id && investorIds.has(a.investor_id))
+    ) {
+      ops.push({ kind: 'delete', col: 'message_attachments', id: a.id });
+    }
+  });
+  messages.forEach((m) => {
+    if (investorMsgIds.has(m.id)) {
+      ops.push({ kind: 'delete', col: 'messages', id: m.id });
+    }
+  });
+  conversations.forEach((c) => {
+    if (investorConvIds.has(c.id)) {
+      ops.push({ kind: 'delete', col: 'conversations', id: c.id });
+    }
+  });
+  contacts.forEach((c) => {
+    if (c.investor_id && investorIds.has(c.investor_id) && !c.brand_id) {
+      ops.push({ kind: 'delete', col: 'contacts', id: c.id });
+    }
+  });
+  brandInvestors.forEach((link) => {
+    if (link.investor_id && investorIds.has(link.investor_id)) {
+      ops.push({ kind: 'delete', col: 'brand_investors', id: link.id });
+    }
+  });
+  notes.forEach((n) => {
+    if (n.investor_id && investorIds.has(n.investor_id) && !n.brand_id) {
+      ops.push({ kind: 'delete', col: 'notes', id: n.id });
+    }
+  });
+  opportunities.forEach((o) => {
+    if (o.investor_id && investorIds.has(o.investor_id)) {
+      ops.push({ kind: 'delete', col: 'opportunities', id: o.id });
+    }
+  });
+  calls.forEach((c) => {
+    if (c.investor_id && investorIds.has(c.investor_id) && !c.brand_id) {
+      ops.push({ kind: 'delete', col: 'calls', id: c.id });
+    }
+  });
+  tasks.forEach((t) => {
+    if (t.investor_id && investorIds.has(t.investor_id)) {
+      if (t.brand_id) ops.push({ kind: 'unlink', col: 'tasks', id: t.id });
+      else ops.push({ kind: 'delete', col: 'tasks', id: t.id });
+    }
+  });
+  meetings.forEach((m) => {
+    if (m.investor_id && investorIds.has(m.investor_id)) {
+      if (m.brand_id) ops.push({ kind: 'unlink', col: 'meetings', id: m.id });
+      else ops.push({ kind: 'delete', col: 'meetings', id: m.id });
+    }
+  });
+
+  const deletedRelated = ops.filter((o) => o.kind === 'delete').length;
+
+  // Delete investors last (keeps rules referencing parent docs satisfied if evaluated)
+  investors.forEach((inv) => {
+    ops.push({ kind: 'delete', col: 'investors', id: inv.id });
+  });
+
+  for (let i = 0; i < ops.length; i += 200) {
+    const batch = writeBatch(db);
+    ops.slice(i, i + 200).forEach((op) => {
+      const ref = doc(db, op.col, op.id);
+      if (op.kind === 'unlink') {
+        batch.update(ref, {
+          investor_id: null,
+          updated_by: access.uid,
+          updated_at: serverTimestamp(),
+        });
+      } else {
+        batch.delete(ref);
+      }
+    });
+    try {
+      await batch.commit();
+    } catch (err) {
+      handleFirestoreError(err, OperationType.DELETE, 'investors/bulk_clear');
+    }
+  }
+
+  await writeAuditLog(access, 'investors', `clear_${generateId().slice(0, 8)}`, 'DELETE', null, {
+    bulk_clear: true,
+    deleted_investors: investors.length,
+    deleted_related: deletedRelated,
+  });
+
+  return { deletedInvestors: investors.length, deletedRelated };
+}
+
 export async function updateMyDisplayName(access: CrmSessionAccess, displayName: string) {
   const clean = displayName.trim().slice(0, 120);
   if (!clean) throw new Error('Indicá un nombre válido.');
@@ -1676,6 +1964,29 @@ export async function updateMyProfileChannels(
       default_area: defaultArea,
       whatsapp_number: cleanWa,
       instagram_handle: cleanIg,
+      updated_at: serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `profiles/${access.uid}`);
+  }
+}
+
+export async function updateMyAvatar(
+  access: CrmSessionAccess,
+  avatarUrl: string | null,
+): Promise<void> {
+  const clean = avatarUrl ? avatarUrl.trim() : '';
+  if (
+    clean &&
+    (clean.length > 200_000 ||
+      !/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(clean))
+  ) {
+    throw new Error('La imagen de perfil no cumple con el formato o tamaño permitido.');
+  }
+
+  try {
+    await updateDoc(doc(db, 'profiles', access.uid), {
+      avatar_url: clean || null,
       updated_at: serverTimestamp(),
     });
   } catch (err) {
@@ -1814,6 +2125,125 @@ export async function upsertAuthorizedAccount(
   }
 
   await syncWorkspaceMemberEmails(access);
+}
+
+export async function checkEmailChangeEligibility(
+  access: CrmSessionAccess,
+  newEmail: string,
+): Promise<string> {
+  const cleanEmail = newEmail.trim().toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail) || cleanEmail.length > 200) {
+    throw new Error('Ingresá un correo electrónico válido.');
+  }
+  if (cleanEmail === access.email.trim().toLowerCase()) {
+    throw new Error('El nuevo correo debe ser distinto al correo actual.');
+  }
+
+  const key = emailToKey(cleanEmail);
+  const ref = doc(db, 'authorized_users', key);
+  let snap;
+  try {
+    snap = await getDoc(ref);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.GET, `authorized_users/${key}`);
+  }
+
+  if (!access.isAdmin) {
+    if (!snap.exists() || !snap.data()?.active) {
+      throw new Error(
+        'Tu cuenta tiene rol Invitado. Pedile primero a una cuenta administradora que agregue tu nuevo correo en "Administración de usuarios" antes de cambiarlo.',
+      );
+    }
+    return cleanEmail;
+  }
+
+  if (!snap.exists()) {
+    const currentMembers = await fetchMemberEmails(access.email);
+    if (!currentMembers.includes(cleanEmail) && currentMembers.length >= 30) {
+      throw new Error(
+        'Se alcanzó el límite de 30 cuentas activas en el espacio de trabajo. Revocá una cuenta antes de agregar un nuevo correo.',
+      );
+    }
+  }
+
+  return cleanEmail;
+}
+
+export async function prepareOwnEmailChange(
+  access: CrmSessionAccess,
+  newEmail: string,
+): Promise<{ createdAuthDocKey: string | null }> {
+  const cleanEmail = await checkEmailChangeEligibility(access, newEmail);
+  const key = emailToKey(cleanEmail);
+
+  if (!access.isAdmin) {
+    return { createdAuthDocKey: null };
+  }
+
+  const ref = doc(db, 'authorized_users', key);
+  const existing = await getDoc(ref);
+  const memberEmails = Array.from(
+    new Set([...(await fetchMemberEmails(access.email)), cleanEmail]),
+  ).slice(0, 30);
+
+  let createdAuthDocKey: string | null = null;
+  if (!existing.exists()) {
+    try {
+      await setDoc(ref, {
+        email: cleanEmail,
+        display_name: access.displayName.trim().slice(0, 120) || cleanEmail.split('@')[0],
+        role: access.role,
+        active: true,
+        added_by: access.uid,
+        visible_to: memberEmails,
+        created_at: serverTimestamp(),
+        updated_at: serverTimestamp(),
+      });
+      createdAuthDocKey = key;
+    } catch (err) {
+      handleFirestoreError(err, OperationType.CREATE, `authorized_users/${key}`);
+    }
+  } else {
+    const existingData = existing.data();
+    const needsReactivation = !existingData.active || existingData.role !== access.role;
+    if (needsReactivation) {
+      try {
+        await updateDoc(ref, {
+          role: access.role,
+          active: true,
+          visible_to: memberEmails,
+          updated_at: serverTimestamp(),
+        });
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, `authorized_users/${key}`);
+      }
+    }
+  }
+
+  await syncWorkspaceMemberEmails(access);
+  await writeAuditLog(
+    access,
+    'authorized_users',
+    key,
+    createdAuthDocKey ? 'INSERT' : 'UPDATE',
+    { email: access.email },
+    { email: cleanEmail, role: access.role, self_email_change_prepared: true },
+  );
+
+  return { createdAuthDocKey };
+}
+
+export async function rollbackPreparedEmailChange(
+  access: CrmSessionAccess,
+  createdAuthDocKey: string | null,
+): Promise<void> {
+  if (!createdAuthDocKey || !access.isAdmin) return;
+  try {
+    await deleteDoc(doc(db, 'authorized_users', createdAuthDocKey));
+    await syncWorkspaceMemberEmails(access);
+  } catch {
+    // best-effort rollback
+  }
 }
 
 export async function removeAuthorizedAccount(access: CrmSessionAccess, row: RecordData) {

@@ -46,6 +46,7 @@ import { classifyMediaKind, computeMessageType, type PendingAttachment } from '.
 import {
   channelNames,
   generateId,
+  safeAvatarUrl,
   type Channel,
   type CrmArea,
   type RecordData,
@@ -165,6 +166,8 @@ interface CrmContextValue {
   queryArea: CrmArea | null;
   navigate: (to: string) => void;
   authorName: (uid: string | null | undefined) => string;
+  profileAvatar: (uid: string | null | undefined) => string | null;
+  myAvatarUrl: string | null;
   myChannels: UserChannelProfile;
 }
 
@@ -255,6 +258,15 @@ function persistSeenSet(uid: string, set: Set<string>) {
   } catch {
     // ignore storage quota errors
   }
+}
+
+function sameInstant(a?: string | null, b?: string | null): boolean {
+  if (!a && !b) return true;
+  if (!a || !b) return false;
+  const msA = Date.parse(a);
+  const msB = Date.parse(b);
+  if (!Number.isNaN(msA) && !Number.isNaN(msB)) return msA === msB;
+  return a === b;
 }
 
 export function CrmProvider({
@@ -401,6 +413,7 @@ export function CrmProvider({
 
   // Real-time Firestore listeners for core multi-user entities & messages
   useEffect(() => {
+    let isInitialMessagesSnap = true;
     const unsubs = [
       subscribeCollection('brands', access, (rows) => {
         setData((prev) => ({ ...prev, brands: rows }));
@@ -427,7 +440,7 @@ export function CrmProvider({
         setData((prev) => ({ ...prev, team_calendars: rows }));
       }),
       subscribeCollection('messages', access, (rows) => {
-        if (baselineReadyRef.current) {
+        if (!isInitialMessagesSnap && baselineReadyRef.current) {
           for (const msg of rows) {
             if (!knownMessageIdsRef.current.has(msg.id)) {
               knownMessageIdsRef.current.add(msg.id);
@@ -451,6 +464,7 @@ export function CrmProvider({
             }
           }
         } else {
+          isInitialMessagesSnap = false;
           rows.forEach((m) => knownMessageIdsRef.current.add(m.id));
         }
         setData((prev) => ({ ...prev, messages: rows }));
@@ -523,7 +537,11 @@ export function CrmProvider({
             area: match.kind === 'investors' ? 'ventas' : 'formato',
             sender_account:
               item.direction === 'sent'
-                ? myChannels.instagram || access.email
+                ? item.channel === 'whatsapp'
+                  ? myChannels.whatsapp || access.email
+                  : myChannels.instagram
+                    ? `@${myChannels.instagram.replace(/^@/, '')}`
+                    : access.email
                 : item.senderAccount,
           });
           await ackWebhookMessages([item.id]);
@@ -552,7 +570,7 @@ export function CrmProvider({
         );
       }
     },
-    [access, myChannels.instagram, notifyIncomingAlert],
+    [access, myChannels.instagram, myChannels.whatsapp, notifyIncomingAlert],
   );
 
   const dismissWebhookMessage = useCallback(async (id: string) => {
@@ -710,8 +728,8 @@ export function CrmProvider({
           if (!ev) continue;
           const nextStatus = m.status === 'Realizada' ? 'Realizada' : ev.status;
           if (
-            m.starts_at !== ev.startsAt ||
-            (m.ends_at ?? null) !== ev.endsAt ||
+            !sameInstant(m.starts_at, ev.startsAt) ||
+            !sameInstant(m.ends_at ?? null, ev.endsAt) ||
             m.status !== nextStatus
           ) {
             await saveMeeting(access, m.id, {
@@ -1000,6 +1018,20 @@ export function CrmProvider({
     [access.uid, access.displayName, data.profiles],
   );
 
+  const profileAvatar = useCallback(
+    (uid: string | null | undefined) => {
+      if (!uid) return null;
+      const found = data.profiles.find((p) => p.uid === uid || p.id === uid);
+      return safeAvatarUrl(found?.avatar_url);
+    },
+    [data.profiles],
+  );
+
+  const myAvatarUrl = useMemo(
+    () => profileAvatar(access.uid),
+    [access.uid, profileAvatar],
+  );
+
   // Unified real-time feed across Email, WhatsApp, Instagram, and Calendar
   const liveFeedItems = useMemo<LiveFeedItem[]>(() => {
     const items: LiveFeedItem[] = [];
@@ -1199,6 +1231,8 @@ export function CrmProvider({
         queryArea: loc.queryArea,
         navigate,
         authorName,
+        profileAvatar,
+        myAvatarUrl,
         myChannels,
       }}
     >

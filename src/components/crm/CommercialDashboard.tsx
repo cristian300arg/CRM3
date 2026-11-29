@@ -29,7 +29,7 @@ import {
   getLeadPhone,
 } from '../../lib/crm/leads';
 import { dateLabel, money, opportunityStages, type RecordData } from '../../lib/crm/model';
-import { Button, Empty, EntityMark, Loading, PageTitle, Status } from './Common';
+import { Button, Empty, EntityMark, Loading, PageTitle, Status, WorkspaceTabs } from './Common';
 
 type PeriodKey = 'all' | 'today' | '7d' | 'month' | '90d' | 'custom';
 type DashboardTab = 'resumen' | 'leads' | 'seguimiento' | 'embudo';
@@ -427,6 +427,16 @@ export function CommercialDashboard() {
             </Button>
           </>
         }
+      />
+
+      <WorkspaceTabs
+        activePath="/panel-comercial"
+        onNavigate={navigate}
+        items={[
+          { path: '/reportes', label: 'Reportes y exportación' },
+          { path: '/panel-comercial', label: 'Dashboard comercial' },
+          { path: '/actividad', label: 'Historial de actividad' },
+        ]}
       />
 
       {/* SOLAPAS ARRIBA */}
