@@ -27,10 +27,10 @@ interface RecentFeedRow {
   subtitle: string;
   occurredAt: string;
   to: string;
-  accent?: 'gold' | 'silver';
+  accent?: 'violet' | 'emerald' | 'blue';
 }
 
-const DONUT_COLORS = ['#D6B56D', '#E5E5E7', '#8C8C94', '#47474C'] as const;
+const DONUT_COLORS = ['#8B5CF6', '#3B82F6', '#A78BFA', '#EC4899'] as const;
 
 export function Dashboard() {
   const { access, data, loading, navigate, authorName, liveFeedItems, unreadCounts } = useCrm();
@@ -174,7 +174,7 @@ export function Dashboard() {
         subtitle: item.preview || item.subtitle || 'Ver detalle',
         occurredAt: item.occurredAt,
         to: entityTo,
-        accent: item.unread ? 'gold' : 'silver',
+        accent: item.channel === 'whatsapp' ? 'emerald' : item.unread ? 'violet' : 'blue',
       });
     });
 
@@ -218,7 +218,7 @@ export function Dashboard() {
         subtitle: `${r.actor_name || r.actor_email || 'Equipo'}`,
         occurredAt: r.occurred_at ?? '',
         to,
-        accent: r.action === 'INSERT' ? 'gold' : 'silver',
+        accent: r.action === 'INSERT' ? 'emerald' : 'violet',
       });
     });
 
@@ -272,47 +272,50 @@ export function Dashboard() {
 
   return (
     <div className="space-y-5 relative">
-      {/* Sweeping Golden Silk Wave Backdrop matching reference */}
-      <div className="pointer-events-none absolute -top-10 -right-8 w-[680px] max-w-[92vw] h-[240px] overflow-hidden opacity-85" aria-hidden="true">
-        <svg viewBox="0 0 680 240" fill="none" className="w-full h-full" preserveAspectRatio="none">
+      {/* Sweeping Electric Blue & Violet Silk Wave Backdrop matching BELIRA reference */}
+      <div
+        className="pointer-events-none absolute -top-10 -right-8 w-[720px] max-w-[92vw] h-[250px] overflow-hidden opacity-90"
+        aria-hidden="true"
+      >
+        <svg viewBox="0 0 720 250" fill="none" className="w-full h-full" preserveAspectRatio="none">
           <defs>
-            <linearGradient id="dashHeroWave1" x1="60" y1="190" x2="660" y2="30" gradientUnits="userSpaceOnUse">
-              <stop offset="0%" stopColor="#D6B56D" stopOpacity="0" />
-              <stop offset="45%" stopColor="#E7C677" stopOpacity="0.65" />
-              <stop offset="78%" stopColor="#FFF0C2" stopOpacity="0.48" />
-              <stop offset="100%" stopColor="#D6B56D" stopOpacity="0.1" />
+            <linearGradient id="beliraHeroWave1" x1="40" y1="200" x2="700" y2="25" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stopColor="#3B82F6" stopOpacity="0" />
+              <stop offset="42%" stopColor="#8B5CF6" stopOpacity="0.72" />
+              <stop offset="76%" stopColor="#38BDF8" stopOpacity="0.48" />
+              <stop offset="100%" stopColor="#A855F7" stopOpacity="0.14" />
             </linearGradient>
-            <linearGradient id="dashHeroFill" x1="180" y1="210" x2="640" y2="20" gradientUnits="userSpaceOnUse">
-              <stop offset="0%" stopColor="#D6B56D" stopOpacity="0" />
-              <stop offset="55%" stopColor="#D6B56D" stopOpacity="0.16" />
-              <stop offset="100%" stopColor="#F6E3AD" stopOpacity="0.04" />
+            <linearGradient id="beliraHeroFill" x1="160" y1="220" x2="680" y2="20" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stopColor="#7C3AED" stopOpacity="0" />
+              <stop offset="55%" stopColor="#7C3AED" stopOpacity="0.18" />
+              <stop offset="100%" stopColor="#3B82F6" stopOpacity="0.06" />
             </linearGradient>
           </defs>
           <path
-            d="M40 220 C 190 190, 290 70, 470 95 C 570 108, 635 45, 680 12 L 680 140 C 590 160, 490 135, 360 155 C 220 176, 120 225, 40 220 Z"
-            fill="url(#dashHeroFill)"
+            d="M40 225 C 200 192, 305 68, 490 98 C 595 112, 665 44, 720 10 L 720 148 C 625 166, 515 138, 380 158 C 235 180, 125 230, 40 225 Z"
+            fill="url(#beliraHeroFill)"
           />
           <path
-            d="M20 205 C 185 182, 285 68, 465 92 C 565 106, 630 42, 680 10"
-            stroke="url(#dashHeroWave1)"
-            strokeWidth="2.4"
+            d="M20 210 C 195 184, 300 66, 485 95 C 590 109, 660 40, 720 8"
+            stroke="url(#beliraHeroWave1)"
+            strokeWidth="2.5"
           />
           <path
-            d="M80 228 C 230 196, 330 98, 505 118 C 590 128, 645 78, 680 54"
-            stroke="url(#dashHeroWave1)"
-            strokeWidth="1.2"
+            d="M85 234 C 245 200, 345 96, 530 120 C 618 132, 678 78, 720 52"
+            stroke="url(#beliraHeroWave1)"
+            strokeWidth="1.25"
             strokeOpacity="0.55"
           />
         </svg>
       </div>
 
-      {/* Open Hero Greeting (no outer box, directly on jet-black canvas) */}
+      {/* Hero Greeting */}
       <section className="relative flex flex-wrap items-end justify-between gap-4 pt-1 pb-2">
         <div>
-          <h1 className="text-3xl sm:text-[36px] font-extrabold text-white tracking-tight leading-tight">
+          <h1 className="text-3xl sm:text-[36px] font-extrabold text-foreground tracking-tight leading-tight">
             ¡Hola, {firstName}!
           </h1>
-          <p className="text-sm sm:text-[15px] text-white/75 mt-1">
+          <p className="text-sm sm:text-[15px] text-muted-foreground mt-1">
             Acá tenés un resumen de tu actividad
           </p>
         </div>
@@ -328,7 +331,7 @@ export function Dashboard() {
         </div>
       </section>
 
-      {/* 4 Primary Executive KPI Cards matching reference geometry & sparklines */}
+      {/* 4 Primary Executive KPI Cards matching BELIRA reference */}
       <section className="relative grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
         <button
           type="button"
@@ -341,13 +344,13 @@ export function Dashboard() {
             </div>
             <div className="min-w-0">
               <p className="metric-number">{metrics.totalBrands}</p>
-              <p className="text-[13.5px] font-medium text-white/85 mt-1 truncate">
+              <p className="text-[13.5px] font-medium text-foreground/85 mt-1 truncate">
                 Marcas en seguimiento
               </p>
             </div>
           </div>
           <div className="mt-4 flex items-end justify-between gap-2">
-            <span className="text-xs font-semibold text-[#D6B56D] tabular-nums">
+            <span className="text-xs font-semibold text-success tabular-nums">
               ↑ {metrics.interestedBrands} interesadas
             </span>
           </div>
@@ -358,18 +361,18 @@ export function Dashboard() {
             aria-hidden="true"
           >
             <defs>
-              <linearGradient id="sparkGold1" x1="0" y1="8" x2="0" y2="56" gradientUnits="userSpaceOnUse">
-                <stop offset="0%" stopColor="#D6B56D" stopOpacity="0.34" />
-                <stop offset="100%" stopColor="#D6B56D" stopOpacity="0" />
+              <linearGradient id="sparkViolet1" x1="0" y1="8" x2="0" y2="56" gradientUnits="userSpaceOnUse">
+                <stop offset="0%" stopColor="#8B5CF6" stopOpacity="0.34" />
+                <stop offset="100%" stopColor="#8B5CF6" stopOpacity="0" />
               </linearGradient>
             </defs>
             <path
               d="M6 52 C 26 42, 42 46, 56 34 C 70 22, 84 36, 98 24 C 110 14, 120 12, 128 8 L 128 56 L 6 56 Z"
-              fill="url(#sparkGold1)"
+              fill="url(#sparkViolet1)"
             />
             <path
               d="M6 52 C 26 42, 42 46, 56 34 C 70 22, 84 36, 98 24 C 110 14, 120 12, 128 8"
-              stroke="#E7C677"
+              stroke="#A78BFA"
               strokeWidth="2"
               strokeLinecap="round"
             />
@@ -387,13 +390,13 @@ export function Dashboard() {
             </div>
             <div className="min-w-0">
               <p className="metric-number">{metrics.totalContactsCount}</p>
-              <p className="text-[13.5px] font-medium text-white/85 mt-1 truncate">
+              <p className="text-[13.5px] font-medium text-foreground/85 mt-1 truncate">
                 Contactos totales
               </p>
             </div>
           </div>
           <div className="mt-4 flex items-end justify-between gap-2">
-            <span className="text-xs font-semibold text-[#d4d4d8] tabular-nums">
+            <span className="text-xs font-semibold text-success tabular-nums">
               ↑ {metrics.totalInvestors} leads e inversores
             </span>
           </div>
@@ -404,18 +407,18 @@ export function Dashboard() {
             aria-hidden="true"
           >
             <defs>
-              <linearGradient id="sparkSilver1" x1="0" y1="8" x2="0" y2="56" gradientUnits="userSpaceOnUse">
-                <stop offset="0%" stopColor="#E4E4E7" stopOpacity="0.22" />
-                <stop offset="100%" stopColor="#E4E4E7" stopOpacity="0" />
+              <linearGradient id="sparkBlue1" x1="0" y1="8" x2="0" y2="56" gradientUnits="userSpaceOnUse">
+                <stop offset="0%" stopColor="#60A5FA" stopOpacity="0.26" />
+                <stop offset="100%" stopColor="#60A5FA" stopOpacity="0" />
               </linearGradient>
             </defs>
             <path
               d="M6 50 C 28 38, 44 44, 62 30 C 78 18, 92 28, 108 18 C 116 14, 122 10, 128 9 L 128 56 L 6 56 Z"
-              fill="url(#sparkSilver1)"
+              fill="url(#sparkBlue1)"
             />
             <path
               d="M6 50 C 28 38, 44 44, 62 30 C 78 18, 92 28, 108 18 C 116 14, 122 10, 128 9"
-              stroke="#E4E4E7"
+              stroke="#60A5FA"
               strokeWidth="1.9"
               strokeLinecap="round"
             />
@@ -433,13 +436,13 @@ export function Dashboard() {
             </div>
             <div className="min-w-0">
               <p className="metric-number">{metrics.totalConversations}</p>
-              <p className="text-[13.5px] font-medium text-white/85 mt-1 truncate">
+              <p className="text-[13.5px] font-medium text-foreground/85 mt-1 truncate">
                 Conversaciones
               </p>
             </div>
           </div>
           <div className="mt-4 flex items-end justify-between gap-2">
-            <span className="text-xs font-semibold text-[#D6B56D] tabular-nums">
+            <span className="text-xs font-semibold text-success tabular-nums">
               {data.messages.length} msgs · {unreadCounts.total} sin leer
             </span>
           </div>
@@ -450,18 +453,18 @@ export function Dashboard() {
             aria-hidden="true"
           >
             <defs>
-              <linearGradient id="sparkGold2" x1="0" y1="8" x2="0" y2="56" gradientUnits="userSpaceOnUse">
-                <stop offset="0%" stopColor="#D6B56D" stopOpacity="0.34" />
-                <stop offset="100%" stopColor="#D6B56D" stopOpacity="0" />
+              <linearGradient id="sparkViolet2" x1="0" y1="8" x2="0" y2="56" gradientUnits="userSpaceOnUse">
+                <stop offset="0%" stopColor="#A855F7" stopOpacity="0.34" />
+                <stop offset="100%" stopColor="#A855F7" stopOpacity="0" />
               </linearGradient>
             </defs>
             <path
               d="M6 52 C 26 44, 46 36, 62 28 C 76 21, 90 29, 106 16 C 116 9, 122 10, 128 6 L 128 56 L 6 56 Z"
-              fill="url(#sparkGold2)"
+              fill="url(#sparkViolet2)"
             />
             <path
               d="M6 52 C 26 44, 46 36, 62 28 C 76 21, 90 29, 106 16 C 116 9, 122 10, 128 6"
-              stroke="#E7C677"
+              stroke="#C084FC"
               strokeWidth="2"
               strokeLinecap="round"
             />
@@ -479,13 +482,13 @@ export function Dashboard() {
             </div>
             <div className="min-w-0">
               <p className="metric-number">{metrics.pendingMeetings}</p>
-              <p className="text-[13.5px] font-medium text-white/85 mt-1 truncate">
+              <p className="text-[13.5px] font-medium text-foreground/85 mt-1 truncate">
                 Reuniones agendadas
               </p>
             </div>
           </div>
           <div className="mt-4 flex items-end justify-between gap-2">
-            <span className="text-xs font-semibold text-[#d4d4d8] tabular-nums">
+            <span className="text-xs font-semibold text-success tabular-nums">
               {metrics.commercialMeetings} comerciales · {metrics.activeTasksCount} tareas
             </span>
           </div>
@@ -496,18 +499,18 @@ export function Dashboard() {
             aria-hidden="true"
           >
             <defs>
-              <linearGradient id="sparkSilver2" x1="0" y1="8" x2="0" y2="56" gradientUnits="userSpaceOnUse">
-                <stop offset="0%" stopColor="#E4E4E7" stopOpacity="0.22" />
-                <stop offset="100%" stopColor="#E4E4E7" stopOpacity="0" />
+              <linearGradient id="sparkIndigo2" x1="0" y1="8" x2="0" y2="56" gradientUnits="userSpaceOnUse">
+                <stop offset="0%" stopColor="#818CF8" stopOpacity="0.28" />
+                <stop offset="100%" stopColor="#818CF8" stopOpacity="0" />
               </linearGradient>
             </defs>
             <path
               d="M6 48 C 28 44, 46 30, 64 34 C 82 37, 98 20, 114 14 C 120 11, 124 9, 128 8 L 128 56 L 6 56 Z"
-              fill="url(#sparkSilver2)"
+              fill="url(#sparkIndigo2)"
             />
             <path
               d="M6 48 C 28 44, 46 30, 64 34 C 82 37, 98 20, 114 14 C 120 11, 124 9, 128 8"
-              stroke="#E4E4E7"
+              stroke="#818CF8"
               strokeWidth="1.9"
               strokeLinecap="round"
             />
@@ -518,10 +521,10 @@ export function Dashboard() {
       {/* Main Reference Layout: Actividad reciente (Left) + Marcas por rubro & Próximas reuniones (Right) */}
       <section className="grid lg:grid-cols-[1.28fr_1fr] gap-5">
         <div className="panel flex flex-col">
-          <div className="px-6 py-4 border-b border-white/[0.07] flex items-center justify-between">
+          <div className="px-6 py-4 border-b border-border flex items-center justify-between">
             <div className="flex items-center gap-2.5">
               <ActivityIcon size={18} className="text-primary" />
-              <h2 className="text-base font-bold text-white">Actividad reciente</h2>
+              <h2 className="text-base font-bold text-foreground">Actividad reciente</h2>
             </div>
             <button
               type="button"
@@ -539,13 +542,13 @@ export function Dashboard() {
                 <span>No hay movimientos ni mensajes registrados todavía.</span>
               </Empty>
             ) : (
-              <div className="divide-y divide-white/[0.06]">
+              <div className="divide-y divide-border">
                 {recentFeed.map((row) => (
                   <button
                     key={row.id}
                     type="button"
                     onClick={() => navigate(row.to)}
-                    className="w-full text-left px-6 py-3.5 flex items-center gap-3.5 hover:bg-white/[0.03] transition-colors"
+                    className="w-full text-left px-6 py-3.5 flex items-center gap-3.5 hover:bg-secondary/50 transition-colors"
                   >
                     {row.kind === 'instagram' ? (
                       <InstagramBrandIcon size={38} />
@@ -554,37 +557,41 @@ export function Dashboard() {
                     ) : row.kind === 'email' ? (
                       <EmailChannelIcon size={38} />
                     ) : row.kind === 'contact' ? (
-                      <span className="inline-flex size-[38px] items-center justify-center rounded-xl bg-[#1a1c22] border border-white/12 text-white shrink-0">
+                      <span className="inline-flex size-[38px] items-center justify-center rounded-xl bg-blue-500/15 border border-blue-500/35 text-blue-500 dark:text-blue-400 shrink-0">
                         <UserPlus size={18} />
                       </span>
                     ) : row.kind === 'brand' ? (
-                      <span className="inline-flex size-[38px] items-center justify-center rounded-xl bg-[#1C170E] border border-[#D6B56D]/35 text-[#D6B56D] shrink-0">
+                      <span className="inline-flex size-[38px] items-center justify-center rounded-xl bg-primary/15 border border-primary/35 text-primary shrink-0">
                         <Tag size={17} />
                       </span>
                     ) : row.kind === 'meeting' ? (
-                      <span className="inline-flex size-[38px] items-center justify-center rounded-xl bg-[#19191d] border border-white/12 text-white/90 shrink-0">
+                      <span className="inline-flex size-[38px] items-center justify-center rounded-xl bg-indigo-500/15 border border-indigo-500/30 text-indigo-500 dark:text-indigo-300 shrink-0">
                         <CalendarDays size={17} />
                       </span>
                     ) : (
-                      <span className="inline-flex size-[38px] items-center justify-center rounded-xl bg-[#19191d] border border-white/12 text-muted-foreground shrink-0">
+                      <span className="inline-flex size-[38px] items-center justify-center rounded-xl bg-secondary border border-border text-muted-foreground shrink-0">
                         <History size={17} />
                       </span>
                     )}
 
                     <div className="min-w-0 flex-1">
-                      <p className="text-[13.5px] font-semibold text-white truncate">{row.title}</p>
-                      <p className="text-xs text-white/55 truncate mt-0.5">
+                      <p className="text-[13.5px] font-semibold text-foreground truncate">{row.title}</p>
+                      <p className="text-xs text-muted-foreground truncate mt-0.5">
                         {row.subtitle}
                       </p>
                     </div>
 
                     <div className="flex items-center gap-2.5 shrink-0">
-                      <span className="text-xs text-white/55 tabular-nums">
+                      <span className="text-xs text-muted-foreground tabular-nums">
                         {row.occurredAt ? dateLabel(row.occurredAt, true) : 'Reciente'}
                       </span>
                       <span
                         className={`size-2 rounded-full ${
-                          row.accent === 'gold' ? 'bg-[#D6B56D]' : 'bg-white/35'
+                          row.accent === 'emerald'
+                            ? 'bg-emerald-400'
+                            : row.accent === 'blue'
+                              ? 'bg-blue-400'
+                              : 'bg-primary'
                         }`}
                         aria-hidden="true"
                       />
@@ -602,7 +609,7 @@ export function Dashboard() {
             <div className="flex items-center justify-between mb-4">
               <div className="flex items-center gap-2.5">
                 <BarChart3 size={18} className="text-primary" />
-                <h2 className="text-base font-bold text-white">Marcas por rubro</h2>
+                <h2 className="text-base font-bold text-foreground">Marcas por rubro</h2>
               </div>
               <button
                 type="button"
@@ -626,7 +633,7 @@ export function Dashboard() {
                       cy="70"
                       r={radius}
                       fill="transparent"
-                      stroke="#1d1d21"
+                      stroke="var(--donut-track)"
                       strokeWidth="20"
                     />
                     {metrics.sectorBreakdown.map((seg) => {
@@ -650,10 +657,10 @@ export function Dashboard() {
                     })}
                   </svg>
                   <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
-                    <span className="text-2xl font-bold text-white tabular-nums leading-none">
+                    <span className="text-2xl font-bold text-foreground tabular-nums leading-none">
                       {metrics.sectorBreakdown[0]?.pct ?? 0}%
                     </span>
-                    <span className="text-[11px] text-white/60 mt-1">
+                    <span className="text-[11px] text-muted-foreground mt-1">
                       Total ({metrics.totalBrands})
                     </span>
                   </div>
@@ -665,18 +672,18 @@ export function Dashboard() {
                       key={seg.name}
                       type="button"
                       onClick={() => navigate('/marcas')}
-                      className="w-full flex items-center justify-between gap-2 text-left hover:bg-white/[0.03] px-2 py-1 rounded-md transition-colors"
+                      className="w-full flex items-center justify-between gap-2 text-left hover:bg-secondary/60 px-2 py-1 rounded-md transition-colors"
                     >
                       <div className="flex items-center gap-2.5 min-w-0">
                         <span
                           className="size-3 rounded-[4px] shrink-0"
                           style={{ backgroundColor: seg.color }}
                         />
-                        <span className="text-[13px] font-medium text-white/90 truncate">
+                        <span className="text-[13px] font-medium text-foreground/90 truncate">
                           {seg.name}
                         </span>
                       </div>
-                      <span className="text-[13px] font-bold text-white tabular-nums shrink-0">
+                      <span className="text-[13px] font-bold text-foreground tabular-nums shrink-0">
                         {seg.pct}%
                       </span>
                     </button>
@@ -688,10 +695,10 @@ export function Dashboard() {
 
           {/* Próximas reuniones */}
           <div className="panel flex-1 flex flex-col">
-            <div className="px-6 py-4 border-b border-white/[0.07] flex items-center justify-between">
+            <div className="px-6 py-4 border-b border-border flex items-center justify-between">
               <div className="flex items-center gap-2.5">
                 <CalendarDays size={18} className="text-primary" />
-                <h2 className="text-base font-bold text-white">Próximas reuniones</h2>
+                <h2 className="text-base font-bold text-foreground">Próximas reuniones</h2>
               </div>
               <button
                 type="button"
@@ -728,24 +735,24 @@ export function Dashboard() {
                         key={r.id}
                         type="button"
                         onClick={() => navigate('/calendario')}
-                        className="w-full text-left p-3 rounded-xl bg-[#101012] border border-white/[0.08] hover:border-[#D6B56D]/45 transition-colors flex items-center gap-3.5"
+                        className="w-full text-left p-3 rounded-xl bg-secondary/45 border border-border hover:border-primary/45 transition-colors flex items-center gap-3.5"
                       >
-                        <div className="w-13 py-1.5 rounded-lg bg-[#18181b] border border-white/10 text-center shrink-0">
-                          <p className="text-[10px] capitalize text-white/60">{weekday}</p>
-                          <p className="text-lg font-bold text-white leading-tight tabular-nums">
+                        <div className="w-13 py-1.5 rounded-lg bg-primary/12 border border-primary/25 text-center shrink-0">
+                          <p className="text-[10px] capitalize text-muted-foreground">{weekday}</p>
+                          <p className="text-lg font-bold text-primary leading-tight tabular-nums">
                             {day}
                           </p>
-                          <p className="text-[10px] text-white/75 capitalize">{monthShort}</p>
+                          <p className="text-[10px] text-muted-foreground capitalize">{monthShort}</p>
                         </div>
-                        <div className="min-w-0 flex-1 border-l-2 border-[#D6B56D] pl-3">
-                          <p className="text-sm font-semibold text-white truncate">{r.title}</p>
-                          <p className="text-xs text-white/55 truncate mt-0.5">
+                        <div className="min-w-0 flex-1 pl-1">
+                          <p className="text-sm font-semibold text-foreground truncate">{r.title}</p>
+                          <p className="text-xs text-muted-foreground truncate mt-0.5">
                             {r.location || r.description || dateLabel(r.starts_at, true)}
                           </p>
                         </div>
                         {timeStr && (
-                          <div className="flex items-center gap-1.5 text-xs text-white/75 shrink-0 tabular-nums">
-                            <Clock size={13} className="text-white/60" />
+                          <div className="flex items-center gap-1.5 text-xs text-muted-foreground shrink-0 tabular-nums">
+                            <Clock size={13} />
                             <span>{timeStr} hs</span>
                           </div>
                         )}
@@ -759,10 +766,10 @@ export function Dashboard() {
         </div>
       </section>
 
-      {/* Bottom Growth CTA Banner (directly under main grid as in reference) */}
-      <section className="panel-gold relative overflow-hidden px-6 py-5 sm:px-8 flex flex-wrap items-center justify-between gap-4">
+      {/* Bottom Growth CTA Banner */}
+      <section className="panel-brand relative overflow-hidden px-6 py-5 sm:px-8 flex flex-wrap items-center justify-between gap-4">
         <svg
-          className="pointer-events-none absolute inset-0 w-full h-full opacity-55"
+          className="pointer-events-none absolute inset-0 w-full h-full opacity-65"
           viewBox="0 0 1000 120"
           fill="none"
           preserveAspectRatio="none"
@@ -770,25 +777,25 @@ export function Dashboard() {
         >
           <path
             d="M0 95 C 240 45, 520 115, 780 60 C 890 38, 955 24, 1000 15"
-            stroke="#D6B56D"
-            strokeOpacity="0.32"
+            stroke="#8B5CF6"
+            strokeOpacity="0.35"
             strokeWidth="1.5"
           />
           <path
             d="M120 115 C 360 65, 620 120, 880 72 C 940 60, 975 50, 1000 42"
-            stroke="#D6B56D"
-            strokeOpacity="0.18"
+            stroke="#3B82F6"
+            strokeOpacity="0.24"
             strokeWidth="1"
           />
         </svg>
         <div className="relative flex items-center gap-4">
-          <div className="size-11 rounded-xl bg-[#1b1710] border border-[#D6B56D]/35 flex items-center justify-center text-[#E7C677] shrink-0">
+          <div className="size-11 rounded-xl bg-primary/15 border border-primary/35 flex items-center justify-center text-primary shrink-0">
             <TrendingUp size={22} />
           </div>
           <div>
-            <h2 className="text-lg sm:text-xl font-bold text-white">Hacé crecer tu negocio</h2>
-            <p className="text-xs sm:text-sm text-white/65 mt-0.5">
-              Con GMOTIONS, todo tu ecosistema en un solo lugar.
+            <h2 className="text-lg sm:text-xl font-bold text-foreground">Hacé crecer tu negocio</h2>
+            <p className="text-xs sm:text-sm text-muted-foreground mt-0.5">
+              Con BELIRA, todo tu ecosistema en un solo lugar.
             </p>
           </div>
         </div>
@@ -810,11 +817,11 @@ export function Dashboard() {
               key={item.label}
               type="button"
               onClick={() => navigate(item.to)}
-              className="panel px-4 py-3 text-left hover:border-[#D6B56D]/35 transition-colors flex items-center justify-between gap-2"
+              className="panel px-4 py-3 text-left hover:border-primary/40 transition-colors flex items-center justify-between gap-2"
             >
               <div className="min-w-0">
                 <p className="text-[11px] font-medium text-muted-foreground truncate">{item.label}</p>
-                <p className="text-lg font-bold text-white tabular-nums mt-0.5">{item.value}</p>
+                <p className="text-lg font-bold text-foreground tabular-nums mt-0.5">{item.value}</p>
               </div>
               <ArrowRight size={14} className="text-muted-foreground shrink-0" />
             </button>
@@ -825,7 +832,7 @@ export function Dashboard() {
           <div className="panel p-5">
             <div className="flex items-center justify-between mb-4">
               <div>
-                <h2 className="font-semibold text-white">Embudo de Formato</h2>
+                <h2 className="font-semibold text-foreground">Embudo de Formato</h2>
                 <p className="text-xs text-muted-foreground mt-0.5">Marcas por etapa</p>
               </div>
               <button
@@ -856,7 +863,7 @@ export function Dashboard() {
           <div className="panel p-5">
             <div className="flex items-center justify-between mb-4">
               <div>
-                <h2 className="font-semibold text-white">Embudo de Ventas</h2>
+                <h2 className="font-semibold text-foreground">Embudo de Ventas</h2>
                 <p className="text-xs text-muted-foreground mt-0.5">Inversores por estado</p>
               </div>
               <button
@@ -885,9 +892,9 @@ export function Dashboard() {
           </div>
 
           <div className="panel flex flex-col">
-            <div className="p-5 border-b border-white/[0.07] flex items-center justify-between">
+            <div className="p-5 border-b border-border flex items-center justify-between">
               <div>
-                <h2 className="font-semibold text-white">Tareas y seguimientos</h2>
+                <h2 className="font-semibold text-foreground">Tareas y seguimientos</h2>
                 <p className="text-xs text-muted-foreground mt-0.5">Pendientes del equipo</p>
               </div>
               <button
@@ -903,17 +910,17 @@ export function Dashboard() {
                 <span>No hay tareas pendientes.</span>
               </Empty>
             ) : (
-              <div className="divide-y divide-white/[0.06]">
+              <div className="divide-y divide-border">
                 {pendingTasks.map((r) => (
                   <button
                     key={r.id}
                     type="button"
                     onClick={() => navigate('/mis-tareas')}
-                    className="w-full text-left px-5 py-3.5 flex gap-3 items-center hover:bg-white/[0.03]"
+                    className="w-full text-left px-5 py-3.5 flex gap-3 items-center hover:bg-secondary/50"
                   >
                     <ListTodo className="text-primary shrink-0" size={17} />
                     <div className="flex-1 min-w-0">
-                      <p className="text-sm font-semibold truncate text-white">{r.title}</p>
+                      <p className="text-sm font-semibold truncate text-foreground">{r.title}</p>
                       <p className="text-xs text-muted-foreground tabular-nums">
                         Vence: {dateLabel(r.due_at, true)} · {r.priority}
                       </p>

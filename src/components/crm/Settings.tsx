@@ -12,17 +12,21 @@ import {
   LoaderCircle,
   Mail,
   MessageCircle,
+  Moon,
+  Palette,
   Pencil,
   Plus,
   Radio,
   Save,
   ShieldCheck,
+  Sun,
   Trash2,
   UserPlus,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { GOOGLE_CALENDAR_API_CONSOLE_URL } from '../../lib/crm/calendar';
 import { useCrm } from '../../lib/crm/CrmContext';
+import { useTheme } from '../../lib/theme';
 import {
   checkEmailChangeEligibility,
   deleteStageRecord,
@@ -74,6 +78,7 @@ export function Settings() {
     metaSetupRequired,
   } = useCrm();
 
+  const { theme, setTheme } = useTheme();
   const [photoModalOpen, setPhotoModalOpen] = useState(false);
 
   const [displayName, setDisplayName] = useState(authorName(access.uid));
@@ -342,8 +347,50 @@ export function Settings() {
       <PageTitle
         eyebrow="ADMINISTRACIÓN"
         title="Configuración"
-        description="Perfil, canales personales, gestión de usuarios y contraseñas, etapas y copias de seguridad."
+        description="Apariencia, perfil, canales personales, gestión de usuarios y contraseñas, etapas y copias de seguridad."
       />
+
+      {/* Apariencia y tema visual */}
+      <section className="panel p-6 mb-5">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <h2 className="font-semibold flex items-center gap-2 mb-1">
+              <Palette size={18} className="text-primary" />
+              Apariencia de BELIRA
+            </h2>
+            <p className="text-xs text-muted-foreground">
+              Elegí entre el tema oscuro o el tema claro. Tu preferencia se guarda automáticamente en
+              este navegador.
+            </p>
+          </div>
+          <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-secondary border border-border">
+            <button
+              type="button"
+              onClick={() => setTheme('dark')}
+              className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-semibold transition-all whitespace-nowrap ${
+                theme === 'dark'
+                  ? 'bg-primary text-primary-foreground shadow-sm'
+                  : 'text-muted-foreground hover:text-foreground'
+              }`}
+            >
+              <Moon size={14} />
+              Tema oscuro
+            </button>
+            <button
+              type="button"
+              onClick={() => setTheme('light')}
+              className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-semibold transition-all whitespace-nowrap ${
+                theme === 'light'
+                  ? 'bg-primary text-primary-foreground shadow-sm'
+                  : 'text-muted-foreground hover:text-foreground'
+              }`}
+            >
+              <Sun size={14} />
+              Tema claro
+            </button>
+          </div>
+        </div>
+      </section>
 
       {/* Mi perfil y canales personales */}
       <section className="panel p-6 mb-5">
@@ -359,7 +406,7 @@ export function Settings() {
             onClick={() => setPhotoModalOpen(true)}
             title="Cargar o editar foto de perfil"
             aria-label="Cargar o editar foto de perfil"
-            className="group relative rounded-full focus:outline-none focus:ring-2 focus:ring-[#D6B56D]/60"
+            className="group relative rounded-full focus:outline-none focus:ring-2 focus:ring-primary/60"
           >
             <UserAvatar
               name={displayName}
@@ -368,9 +415,10 @@ export function Settings() {
               textClass="text-base"
               showOnline
               onlineDotClass="size-3"
+              showEditPencil
             />
             <span className="pointer-events-none absolute inset-0 rounded-full bg-black/55 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity">
-              <Camera size={16} className="text-[#F5DF9D]" />
+              <Camera size={16} className="text-white" />
             </span>
           </button>
           <div>
@@ -603,7 +651,7 @@ export function Settings() {
           {pendingVerificationEmail && (
             <p
               role="status"
-              className="text-xs text-[#ebd28f] bg-[#1a160d] p-3 rounded-lg mt-3 border border-[#D6B56D]/30 max-w-2xl"
+              className="text-xs text-accent-foreground bg-accent p-3 rounded-lg mt-3 border border-primary/30 max-w-2xl"
             >
               Enviamos un enlace de verificación a <strong>{pendingVerificationEmail}</strong>. Abrí
               ese correo, confirmá el enlace y volvé a iniciar sesión con tu nuevo mail (tus datos y
@@ -1106,7 +1154,7 @@ export function Settings() {
               className="field"
               required
               defaultValue={accountModal ? accountModal.email ?? '' : ''}
-              placeholder="integrante@gmotions.com"
+              placeholder="integrante@belira.com"
             />
           </div>
           <div>

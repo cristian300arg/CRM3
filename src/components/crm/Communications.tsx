@@ -960,7 +960,7 @@ export function Communications({
               name="subject"
               className="field"
               required
-              placeholder={`GMOTIONS · Seguimiento ${entityRecord.name ?? ''}`}
+              placeholder={`BELIRA · Seguimiento ${entityRecord.name ?? ''}`}
             />
           </div>
 

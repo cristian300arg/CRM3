@@ -444,7 +444,7 @@ export function LeadDetail({ id }: { id: string }) {
 
   function openEmailModal() {
     setEmailTo(meta?.email || '');
-    setEmailSubject(`GMOTIONS · Información sobre franquicias`);
+    setEmailSubject(`BELIRA · Información sobre franquicias`);
     setEmailBody('');
     setPendingEmailConfirm(null);
     setEmailOpen(true);
@@ -2062,7 +2062,7 @@ export function LeadDetail({ id }: { id: string }) {
               className="field h-32"
               value={waBody}
               onChange={(e) => setWaBody(e.target.value)}
-              placeholder={`Hola ${lead.name?.split(' ')[0] ?? ''}, te escribo de GMOTIONS...`}
+              placeholder={`Hola ${lead.name?.split(' ')[0] ?? ''}, te escribo de BELIRA...`}
             />
           </div>
 

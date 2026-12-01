@@ -65,7 +65,7 @@ export function Notes({ kind, id }: { kind: 'brands' | 'investors'; id: string }
         <div>
           <h2 className="font-semibold">Notas internas y seguimiento</h2>
           <p className="text-xs text-muted-foreground mt-1">
-            Uso exclusivo del equipo de GMOTIONS. Nunca se envían a la marca ni al inversor.
+            Uso exclusivo del equipo de BELIRA. Nunca se envían a la marca ni al inversor.
           </p>
         </div>
         <Button

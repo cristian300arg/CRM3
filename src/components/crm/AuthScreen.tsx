@@ -1,11 +1,21 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { LockKeyhole, ShieldCheck, LoaderCircle, Mail, KeyRound, RefreshCw } from 'lucide-react';
+import {
+  KeyRound,
+  LoaderCircle,
+  LockKeyhole,
+  Mail,
+  Moon,
+  RefreshCw,
+  ShieldCheck,
+  Sun,
+} from 'lucide-react';
 import {
   sendUserPasswordReset,
   signInWithEmail,
   signInWithGoogle,
 } from '../../lib/firebase';
-import { GmotionsLogo, GoogleBrandIcon } from './BrandIcons';
+import { useTheme } from '../../lib/theme';
+import { BeliraLogo, GoogleBrandIcon } from './BrandIcons';
 import { Button } from './Common';
 
 export function AuthScreen({
@@ -15,6 +25,7 @@ export function AuthScreen({
   externalError?: string;
   onRetryConnection?: () => Promise<void> | void;
 }) {
+  const { theme, toggleTheme } = useTheme();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(externalError ?? '');
   const [info, setInfo] = useState('');
@@ -105,30 +116,42 @@ export function AuthScreen({
       <aside className="login-aside">
         <div>
           <div className="py-2">
-            <GmotionsLogo variant="vertical" className="items-start text-left" />
+            <BeliraLogo variant="vertical" className="items-start text-left" />
           </div>
           <p className="text-xs text-muted-foreground mt-6 leading-relaxed">
             Plataforma integral para el seguimiento comercial de marcas, inversores, conversaciones
             omnicanal, mails, tareas y agenda ejecutiva.
           </p>
         </div>
-        <div className="login-bottom border-t border-white/10 pt-5 text-xs text-muted-foreground space-y-2">
-          <p className="font-semibold text-white">Acceso privado autorizado</p>
+        <div className="login-bottom border-t pt-5 text-xs text-muted-foreground space-y-2">
+          <p className="font-semibold text-foreground">Acceso privado autorizado</p>
           <p>
             Solo las cuentas habilitadas por la propietaria pueden ingresar y operar en los
-            módulos de GMOTIONS.
+            módulos de BELIRA.
           </p>
         </div>
       </aside>
 
       <main className="login-workspace">
+        <div className="flex justify-end px-5 pt-4">
+          <button
+            type="button"
+            onClick={toggleTheme}
+            aria-label={theme === 'dark' ? 'Cambiar a tema claro' : 'Cambiar a tema oscuro'}
+            className="inline-flex items-center gap-2 rounded-full border bg-card px-3.5 py-1.5 text-xs font-semibold text-foreground hover:border-primary/50 transition-colors shadow-xs"
+          >
+            {theme === 'dark' ? <Sun size={14} className="text-primary" /> : <Moon size={14} className="text-primary" />}
+            <span>{theme === 'dark' ? 'Tema claro' : 'Tema oscuro'}</span>
+          </button>
+        </div>
+
         <div className="login-form">
           <div className="panel p-7 sm:p-8">
             <div className="auth-emblem">
               <LockKeyhole size={24} />
             </div>
             <p className="eyebrow mb-2.5">TU ESPACIO DE TRABAJO</p>
-            <h1>Ingresá a GMOTIONS</h1>
+            <h1>Ingresá a BELIRA</h1>
             <p className="text-sm text-muted-foreground mt-3 mb-6">
               Accedé con Google (también habilita tu Gmail y Calendar en vivo) o con tu usuario y
               contraseña asignados.
@@ -208,7 +231,7 @@ export function AuthScreen({
             {(error || externalError) && (
               <div
                 role="alert"
-                className="text-sm text-[#fca5a5] bg-[#241215] p-3.5 rounded-lg mt-4 border border-[#7f1d1d]/50 space-y-2.5"
+                className="text-sm text-destructive bg-[var(--destructive-soft)] p-3.5 rounded-lg mt-4 border border-[var(--destructive-border)] space-y-2.5"
               >
                 <p>{error || externalError}</p>
                 {onRetryConnection && (
@@ -232,7 +255,7 @@ export function AuthScreen({
             {info && (
               <p
                 role="status"
-                className="text-sm text-[#ebd28f] bg-[#1a160d] p-3.5 rounded-lg mt-4 border border-[#D6B56D]/30"
+                className="text-sm text-accent-foreground bg-accent p-3.5 rounded-lg mt-4 border border-primary/30"
               >
                 {info}
               </p>

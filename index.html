@@ -3,20 +3,30 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>GMOTIONS · Tu negocio conectado</title>
+    <title>BELIRA · Tu negocio conectado</title>
     <meta
       name="description"
-      content="GMOTIONS CRM — Tu negocio conectado. Gestión integral de marcas, contactos, conversaciones, mails, agenda y negocios."
+      content="BELIRA — Tu negocio conectado. Gestión integral de marcas, contactos, conversaciones, mails, agenda y negocios."
     />
-    <meta property="og:title" content="GMOTIONS · Tu negocio conectado" />
+    <meta property="og:title" content="BELIRA · Tu negocio conectado" />
     <meta
       property="og:description"
-      content="GMOTIONS CRM — Tu negocio conectado. Gestión integral de marcas, contactos, conversaciones, mails, agenda y negocios."
+      content="BELIRA — Tu negocio conectado. Gestión integral de marcas, contactos, conversaciones, mails, agenda y negocios."
     />
     <meta property="og:type" content="website" />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="robots" content="noindex, nofollow" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <script>
+      try {
+        var savedTheme = localStorage.getItem('belira_theme');
+        if (savedTheme === 'light') {
+          document.documentElement.classList.remove('dark');
+          document.documentElement.classList.add('light');
+          document.documentElement.style.colorScheme = 'light';
+        }
+      } catch (e) {}
+    </script>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link

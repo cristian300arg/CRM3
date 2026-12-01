@@ -22,6 +22,8 @@ import { CrmProvider, useCrm } from './lib/crm/CrmContext';
 import { authorizeAndBootstrap, type CrmSessionAccess } from './lib/crm/db';
 import { auth, ensureFirestoreOnline, signOutCrm, watchAuth } from './lib/firebase';
 
+import { ThemeProvider, useTheme } from './lib/theme';
+
 function CrmRouter() {
   const { path } = useCrm();
 
@@ -75,7 +77,8 @@ function CrmRouter() {
   }
 }
 
-export default function App() {
+function AppInner() {
+  const { theme } = useTheme();
   const [authReady, setAuthReady] = useState(false);
   const [access, setAccess] = useState<CrmSessionAccess | null>(null);
   const [authError, setAuthError] = useState('');
@@ -111,7 +114,7 @@ export default function App() {
 
       if (raw === 'UNAUTHORIZED_CRM_USER') {
         setAuthError(
-          'Esta cuenta de Google no está autorizada para acceder a GMOTIONS. Pedile al administrador que la agregue en Configuración.',
+          'Esta cuenta de Google no está autorizada para acceder a BELIRA. Pedile al administrador que la agregue en Configuración.',
         );
         setAccess(null);
         await signOutCrm().catch(() => undefined);
@@ -172,10 +175,10 @@ export default function App() {
 
   return (
     <ErrorBoundary>
-      <Toaster theme="dark" richColors position="top-right" />
+      <Toaster theme={theme} richColors position="top-right" />
       {!authReady ? (
         <div className="min-h-screen flex items-center justify-center bg-background">
-          <Loading label="Verificando acceso a GMOTIONS…" />
+          <Loading label="Verificando acceso a BELIRA…" />
         </div>
       ) : !access ? (
         <AuthScreen
@@ -190,5 +193,13 @@ export default function App() {
         </CrmProvider>
       )}
     </ErrorBoundary>
+  );
+}
+
+export default function App() {
+  return (
+    <ThemeProvider>
+      <AppInner />
+    </ThemeProvider>
   );
 }

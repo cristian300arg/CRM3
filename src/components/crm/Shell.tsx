@@ -12,11 +12,12 @@ import {
   Mail,
   Menu,
   MessageCircle,
+  Moon,
   PanelLeftClose,
   PanelLeftOpen,
   Search,
   Settings2,
-  Share2,
+  Sun,
   Tag,
   UserCog,
   UsersRound,
@@ -25,7 +26,8 @@ import {
 import { signOutCrm } from '../../lib/firebase';
 import { useCrm } from '../../lib/crm/CrmContext';
 import { dateLabel } from '../../lib/crm/model';
-import { GmotionsLogo } from './BrandIcons';
+import { useTheme } from '../../lib/theme';
+import { BeliraLogo } from './BrandIcons';
 import { Button } from './Common';
 import { FloatingInboxBubble } from './FloatingInboxBubble';
 import { ProfilePhotoModal, UserAvatar } from './ProfilePhotoModal';
@@ -79,14 +81,14 @@ const navItems: NavItem[] = [
     matchPaths: ['/comunicaciones'],
   },
   {
-    id: 'canales',
-    path: '/canales',
-    name: 'Canales',
-    icon: Share2,
-    matchPaths: ['/canales', '/mails'],
+    id: 'mails',
+    path: '/mails',
+    name: 'Mails',
+    icon: Mail,
+    matchPaths: ['/mails', '/canales'],
     subItems: [
-      { path: '/canales', name: 'Todos los canales' },
       { path: '/mails', name: 'Mails (Gmail)' },
+      { path: '/canales', name: 'Todos los canales' },
     ],
   },
   {
@@ -129,6 +131,7 @@ const navItems: NavItem[] = [
 ];
 
 export function CrmShell({ children }: { children: ReactNode }) {
+  const { theme, toggleTheme } = useTheme();
   const {
     access,
     data,
@@ -276,7 +279,7 @@ export function CrmShell({ children }: { children: ReactNode }) {
   return (
     <>
       <aside className={`crm-sidebar ${collapsed ? 'collapsed' : ''} ${mobile ? 'mobile-open' : ''}`}>
-        {/* Sweeping golden silk wave along bottom-left edge matching reference */}
+        {/* Sweeping blue-violet aurora wave along bottom-left edge matching BELIRA visual reference */}
         <svg
           className="pointer-events-none absolute bottom-0 left-0 w-full h-72"
           viewBox="0 0 248 280"
@@ -285,46 +288,42 @@ export function CrmShell({ children }: { children: ReactNode }) {
           aria-hidden="true"
         >
           <defs>
-            <linearGradient id="sidebarGoldWave" x1="0" y1="260" x2="248" y2="120" gradientUnits="userSpaceOnUse">
-              <stop offset="0%" stopColor="#F6E3AD" stopOpacity="0.85" />
-              <stop offset="48%" stopColor="#D6B56D" stopOpacity="0.45" />
-              <stop offset="100%" stopColor="#D6B56D" stopOpacity="0" />
+            <linearGradient id="sidebarAuroraWave" x1="0" y1="260" x2="248" y2="120" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stopColor="#38BDF8" stopOpacity="0.65" />
+              <stop offset="48%" stopColor="#8B5CF6" stopOpacity="0.52" />
+              <stop offset="100%" stopColor="#8B5CF6" stopOpacity="0" />
             </linearGradient>
-            <linearGradient id="sidebarGoldFill" x1="0" y1="280" x2="248" y2="140" gradientUnits="userSpaceOnUse">
-              <stop offset="0%" stopColor="#D6B56D" stopOpacity="0.22" />
-              <stop offset="100%" stopColor="#D6B56D" stopOpacity="0" />
+            <linearGradient id="sidebarAuroraFill" x1="0" y1="280" x2="248" y2="140" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stopColor="#7C3AED" stopOpacity="0.22" />
+              <stop offset="100%" stopColor="#3B82F6" stopOpacity="0" />
             </linearGradient>
           </defs>
           <path
             d="M-10 280 C 35 205, 130 185, 248 250 L248 280 Z"
-            fill="url(#sidebarGoldFill)"
+            fill="url(#sidebarAuroraFill)"
           />
           <path
             d="M-8 168 C 52 178, 128 212, 248 264"
-            stroke="url(#sidebarGoldWave)"
+            stroke="url(#sidebarAuroraWave)"
             strokeWidth="2.2"
           />
           <path
             d="M-8 205 C 62 214, 140 236, 232 276"
-            stroke="url(#sidebarGoldWave)"
+            stroke="url(#sidebarAuroraWave)"
             strokeWidth="1.2"
-            strokeOpacity="0.6"
+            strokeOpacity="0.55"
           />
         </svg>
 
         {/* Brand Lockup */}
-        <div
-          className={`relative px-5 pt-7 pb-5 flex items-center ${
-            collapsed ? 'justify-center' : 'justify-center'
-          }`}
-        >
+        <div className="relative px-5 pt-7 pb-5 flex items-center justify-center">
           <button
             type="button"
             onClick={() => navigate('/dashboard')}
             className="focus:outline-none"
-            aria-label="Ir a Inicio GMOTIONS"
+            aria-label="Ir a Inicio BELIRA"
           >
-            <GmotionsLogo variant={collapsed ? 'mark' : 'vertical'} />
+            <BeliraLogo variant={collapsed ? 'mark' : 'vertical'} />
           </button>
         </div>
 
@@ -340,7 +339,7 @@ export function CrmShell({ children }: { children: ReactNode }) {
               const navBadge =
                 item.id === 'conversaciones'
                   ? conversationsUnread
-                  : item.id === 'canales'
+                  : item.id === 'mails'
                     ? unreadCounts.email
                     : item.id === 'calendario'
                       ? unreadCounts.calendar
@@ -362,7 +361,13 @@ export function CrmShell({ children }: { children: ReactNode }) {
                         <span className="unread-pill">{navBadge}</span>
                       )}
                       {!collapsed && navBadge > 0 && item.id !== 'conversaciones' && (
-                        <span className="text-[11px] font-bold tabular-nums px-1.5 py-0.5 rounded-full bg-[#D6B56D]/20 text-[#D6B56D]">
+                        <span
+                          className={`text-[11px] font-bold tabular-nums px-1.5 py-0.5 rounded-full ${
+                            active
+                              ? 'bg-white/20 text-white'
+                              : 'bg-primary/15 text-primary'
+                          }`}
+                        >
                           {navBadge}
                         </span>
                       )}
@@ -373,12 +378,16 @@ export function CrmShell({ children }: { children: ReactNode }) {
                         onClick={() =>
                           setExpandedGroup((prev) => (prev === item.id ? null : item.id))
                         }
-                        className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded text-white/60 hover:text-white transition-colors"
+                        className={`absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded transition-colors ${
+                          active
+                            ? 'text-white/80 hover:text-white'
+                            : 'text-sidebar-muted hover:text-sidebar-foreground'
+                        }`}
                         aria-label={`Desplegar subsecciones de ${item.name}`}
                       >
                         <ChevronDown
                           size={14}
-                          className={`transition-transform ${isExpanded ? 'rotate-180 text-primary' : ''}`}
+                          className={`transition-transform ${isExpanded ? 'rotate-180' : ''}`}
                         />
                       </button>
                     )}
@@ -415,7 +424,7 @@ export function CrmShell({ children }: { children: ReactNode }) {
                 onClick={() => setPhotoModalOpen(true)}
                 title="Cargar o editar foto de perfil"
                 aria-label="Cargar o editar foto de perfil"
-                className="group relative shrink-0 rounded-full focus:outline-none focus:ring-2 focus:ring-[#D6B56D]/60"
+                className="group relative shrink-0 rounded-full focus:outline-none focus:ring-2 focus:ring-primary/60"
               >
                 <UserAvatar
                   name={displayUserName}
@@ -423,14 +432,15 @@ export function CrmShell({ children }: { children: ReactNode }) {
                   sizeClass="size-11"
                   textClass="text-xs"
                   showOnline
+                  showEditPencil
                 />
                 <span className="pointer-events-none absolute inset-0 rounded-full bg-black/55 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity">
-                  <Camera size={14} className="text-[#F5DF9D]" />
+                  <Camera size={14} className="text-white" />
                 </span>
               </button>
               <div className="min-w-0 flex-1">
-                <p className="text-sm font-semibold text-white truncate">{displayUserName}</p>
-                <p className="text-[11.5px] text-white/60 truncate">{roleLabel}</p>
+                <p className="text-sm font-semibold text-sidebar-foreground truncate">{displayUserName}</p>
+                <p className="text-[11.5px] text-sidebar-muted truncate">{roleLabel}</p>
               </div>
             </div>
           ) : (
@@ -440,7 +450,7 @@ export function CrmShell({ children }: { children: ReactNode }) {
                 onClick={() => setPhotoModalOpen(true)}
                 title={`${displayUserName} · ${roleLabel} (Clic para editar foto)`}
                 aria-label="Cargar o editar foto de perfil"
-                className="group relative rounded-full focus:outline-none focus:ring-2 focus:ring-[#D6B56D]/60"
+                className="group relative rounded-full focus:outline-none focus:ring-2 focus:ring-primary/60"
               >
                 <UserAvatar
                   name={displayUserName}
@@ -449,9 +459,10 @@ export function CrmShell({ children }: { children: ReactNode }) {
                   textClass="text-xs"
                   showOnline
                   onlineDotClass="size-2"
+                  showEditPencil
                 />
                 <span className="pointer-events-none absolute inset-0 rounded-full bg-black/55 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity">
-                  <Camera size={12} className="text-[#F5DF9D]" />
+                  <Camera size={12} className="text-white" />
                 </span>
               </button>
             </div>
@@ -468,11 +479,11 @@ export function CrmShell({ children }: { children: ReactNode }) {
             {!collapsed && <span className="truncate">Configuración de cuenta</span>}
           </button>
 
-          <div className="flex items-center gap-1 pt-0.5 border-t border-white/[0.06]">
+          <div className="flex items-center gap-1 pt-1 border-t border-border">
             <button
               type="button"
               onClick={() => setCollapsed((v) => !v)}
-              className="crm-nav hidden md:flex text-[11.5px] !py-1.5 !px-2.5 text-white/55 hover:text-white"
+              className="crm-nav hidden md:flex text-[11.5px] !py-1.5 !px-2.5"
               title={collapsed ? 'Expandir menú' : 'Contraer menú'}
             >
               {collapsed ? <PanelLeftOpen size={14} /> : <PanelLeftClose size={14} />}
@@ -482,7 +493,7 @@ export function CrmShell({ children }: { children: ReactNode }) {
             <button
               type="button"
               onClick={() => void signOutCrm()}
-              className="crm-nav text-[11.5px] !py-1.5 !px-2.5 text-white/55 hover:text-white"
+              className="crm-nav text-[11.5px] !py-1.5 !px-2.5"
               title="Cerrar sesión"
             >
               <LogOut size={14} className="shrink-0" />
@@ -516,12 +527,12 @@ export function CrmShell({ children }: { children: ReactNode }) {
             <div ref={searchBoxRef} className="relative flex-1">
               <Search
                 size={16}
-                className="absolute left-3.5 top-1/2 -translate-y-1/2 text-primary"
+                className="absolute left-3.5 top-1/2 -translate-y-1/2 text-sky-400"
               />
               <input
                 type="search"
-                className="w-full h-10 rounded-full border border-white/12 bg-[#131313] pl-10 pr-9 text-sm text-white placeholder:text-muted-foreground outline-none focus:border-[#D6B56D]/70 focus:ring-2 focus:ring-[#D6B56D]/20 transition-all"
-                placeholder="Buscar en GMOTIONS..."
+                className="w-full h-10 rounded-full border border-border bg-card pl-10 pr-9 text-sm text-foreground placeholder:text-muted-foreground outline-none focus:border-primary/70 focus:ring-2 focus:ring-primary/20 transition-all"
+                placeholder="Buscar en BELIRA..."
                 aria-label="Buscador general"
                 value={search}
                 onFocus={() => setSearchOpen(true)}
@@ -538,7 +549,7 @@ export function CrmShell({ children }: { children: ReactNode }) {
                     setSearchOpen(false);
                   }}
                   aria-label="Limpiar búsqueda"
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-white"
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
                 >
                   <X size={15} />
                 </button>
@@ -557,10 +568,10 @@ export function CrmShell({ children }: { children: ReactNode }) {
                           key={b.id}
                           type="button"
                           onClick={() => navigate(`/marcas/${b.id}`)}
-                          className="w-full text-left px-3 py-2.5 hover:bg-white/[0.04] rounded-lg flex items-center justify-between gap-2"
+                          className="w-full text-left px-3 py-2.5 hover:bg-secondary/70 rounded-lg flex items-center justify-between gap-2"
                         >
                           <div>
-                            <p className="text-sm font-semibold text-white">{b.name}</p>
+                            <p className="text-sm font-semibold text-foreground">{b.name}</p>
                             <p className="text-xs text-muted-foreground">
                               Marca · {[b.sector, b.province].filter(Boolean).join(' · ') || b.status}
                             </p>
@@ -574,10 +585,10 @@ export function CrmShell({ children }: { children: ReactNode }) {
                           key={inv.id}
                           type="button"
                           onClick={() => navigate(`/leads/${inv.id}`)}
-                          className="w-full text-left px-3 py-2.5 hover:bg-white/[0.04] rounded-lg flex items-center justify-between gap-2"
+                          className="w-full text-left px-3 py-2.5 hover:bg-secondary/70 rounded-lg flex items-center justify-between gap-2"
                         >
                           <div>
-                            <p className="text-sm font-semibold text-white">{inv.name}</p>
+                            <p className="text-sm font-semibold text-foreground">{inv.name}</p>
                             <p className="text-xs text-muted-foreground">
                               Contacto / Lead ·{' '}
                               {[inv.city, inv.province].filter(Boolean).join(' · ') || inv.status}
@@ -598,10 +609,10 @@ export function CrmShell({ children }: { children: ReactNode }) {
                             key={c.id}
                             type="button"
                             onClick={() => navigate(target)}
-                            className="w-full text-left px-3 py-2.5 hover:bg-white/[0.04] rounded-lg flex items-center justify-between gap-2"
+                            className="w-full text-left px-3 py-2.5 hover:bg-secondary/70 rounded-lg flex items-center justify-between gap-2"
                           >
                             <div>
-                              <p className="text-sm font-semibold text-white">{c.name}</p>
+                              <p className="text-sm font-semibold text-foreground">{c.name}</p>
                               <p className="text-xs text-muted-foreground">
                                 Contacto · {[c.position, c.email, c.phone].filter(Boolean).join(' · ')}
                               </p>
@@ -624,10 +635,10 @@ export function CrmShell({ children }: { children: ReactNode }) {
                 if (!gmailToken) void connectGmail();
                 else navigate('/mails');
               }}
-              className={`hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border text-xs font-semibold transition-colors ${
+              className={`hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border text-xs font-semibold transition-colors whitespace-nowrap ${
                 gmailToken
-                  ? 'border-[#D6B56D]/40 bg-[#D6B56D]/12 text-[#D6B56D] hover:bg-[#D6B56D]/20'
-                  : 'border-white/12 bg-[#141414] text-muted-foreground hover:text-white hover:border-[#D6B56D]/40'
+                  ? 'border-primary/40 bg-primary/12 text-primary hover:bg-primary/20'
+                  : 'border-border bg-card text-muted-foreground hover:text-foreground hover:border-primary/40'
               }`}
               title={
                 gmailToken
@@ -637,6 +648,21 @@ export function CrmShell({ children }: { children: ReactNode }) {
             >
               <Mail size={14} className={gmailToken ? 'text-primary' : 'text-muted-foreground'} />
               <span>{gmailToken ? 'Google en vivo' : 'Activar Google'}</span>
+            </button>
+
+            {/* Theme Toggle (Oscuro / Claro) */}
+            <button
+              type="button"
+              onClick={toggleTheme}
+              aria-label={theme === 'dark' ? 'Cambiar a tema claro' : 'Cambiar a tema oscuro'}
+              title={theme === 'dark' ? 'Cambiar a tema claro' : 'Cambiar a tema oscuro'}
+              className="size-10 rounded-full border border-border bg-card hover:border-primary/50 text-foreground flex items-center justify-center transition-colors shrink-0"
+            >
+              {theme === 'dark' ? (
+                <Sun size={17} className="text-primary" />
+              ) : (
+                <Moon size={17} className="text-primary" />
+              )}
             </button>
 
             {/* Notification Bell with Red Unread Counter Badge */}
@@ -649,11 +675,11 @@ export function CrmShell({ children }: { children: ReactNode }) {
                   setProfileMenu(false);
                   setNotifications((v) => !v);
                 }}
-                className="relative size-10 rounded-full border border-white/12 bg-[#141414] hover:border-[#D6B56D]/50 text-white flex items-center justify-center transition-colors"
+                className="relative size-10 rounded-full border border-border bg-card hover:border-primary/50 text-foreground flex items-center justify-center transition-colors"
               >
                 <Bell size={18} />
                 {totalNotifications > 0 && (
-                  <span className="unread-pill absolute -top-1 -right-1 ring-2 ring-[#080808]">
+                  <span className="unread-pill absolute -top-1 -right-1 ring-2 ring-background">
                     {totalNotifications}
                   </span>
                 )}
@@ -694,9 +720,9 @@ export function CrmShell({ children }: { children: ReactNode }) {
                                 setNotifications(false);
                                 openBubbleItem(item.id);
                               }}
-                              className="w-full text-left py-2 hover:bg-white/[0.04] px-2 rounded-lg"
+                              className="w-full text-left py-2 hover:bg-secondary/70 px-2 rounded-lg"
                             >
-                              <p className="text-xs font-semibold text-white truncate">{item.title}</p>
+                              <p className="text-xs font-semibold text-foreground truncate">{item.title}</p>
                               <p className="text-[11px] text-muted-foreground truncate">
                                 {item.subtitle} · {dateLabel(item.occurredAt, true)}
                               </p>
@@ -730,9 +756,9 @@ export function CrmShell({ children }: { children: ReactNode }) {
                             key={t.id}
                             type="button"
                             onClick={() => navigate('/mis-tareas')}
-                            className="w-full text-left py-2 hover:bg-white/[0.04] px-2 rounded-lg"
+                            className="w-full text-left py-2 hover:bg-secondary/70 px-2 rounded-lg"
                           >
-                            <p className="text-xs font-semibold text-white">{t.title}</p>
+                            <p className="text-xs font-semibold text-foreground">{t.title}</p>
                             <p className="text-[11px] text-muted-foreground">
                               {dateLabel(t.remind_at || t.due_at, true)} · {t.priority}
                             </p>
@@ -754,7 +780,7 @@ export function CrmShell({ children }: { children: ReactNode }) {
                   setProfileMenu((v) => !v);
                 }}
                 aria-label="Menú de usuario"
-                className="relative flex items-center gap-1.5 rounded-full p-0.5 pr-2 border border-white/12 bg-[#141414] hover:border-[#D6B56D]/50 transition-colors"
+                className="relative flex items-center gap-1.5 rounded-full p-0.5 pr-2 border border-border bg-card hover:border-primary/50 transition-colors"
               >
                 <UserAvatar
                   name={displayUserName}
@@ -762,6 +788,7 @@ export function CrmShell({ children }: { children: ReactNode }) {
                   sizeClass="size-9"
                   textClass="text-xs"
                   showOnline
+                  showEditPencil
                 />
                 <ChevronDown size={14} className="text-muted-foreground hidden sm:block" />
               </button>
@@ -784,13 +811,14 @@ export function CrmShell({ children }: { children: ReactNode }) {
                         avatarUrl={myAvatarUrl}
                         sizeClass="size-10"
                         textClass="text-xs"
+                        showEditPencil
                       />
                       <span className="pointer-events-none absolute inset-0 rounded-full bg-black/55 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity">
-                        <Camera size={13} className="text-[#F5DF9D]" />
+                        <Camera size={13} className="text-white" />
                       </span>
                     </button>
                     <div className="min-w-0 flex-1">
-                      <p className="text-xs font-bold text-white truncate">{displayUserName}</p>
+                      <p className="text-xs font-bold text-foreground truncate">{displayUserName}</p>
                       <p className="text-[11px] text-muted-foreground truncate">
                         {roleLabel} · {access.email}
                       </p>
@@ -802,15 +830,30 @@ export function CrmShell({ children }: { children: ReactNode }) {
                       setProfileMenu(false);
                       setPhotoModalOpen(true);
                     }}
-                    className="w-full text-left px-3 py-2 rounded-lg text-xs font-medium text-foreground hover:bg-white/[0.05] flex items-center gap-2"
+                    className="w-full text-left px-3 py-2 rounded-lg text-xs font-medium text-foreground hover:bg-secondary/70 flex items-center gap-2"
                   >
                     <Camera size={14} className="text-primary" />
                     {myAvatarUrl ? 'Editar foto de perfil' : 'Cargar foto de perfil'}
                   </button>
                   <button
                     type="button"
+                    onClick={() => {
+                      toggleTheme();
+                      setProfileMenu(false);
+                    }}
+                    className="w-full text-left px-3 py-2 rounded-lg text-xs font-medium text-foreground hover:bg-secondary/70 flex items-center gap-2"
+                  >
+                    {theme === 'dark' ? (
+                      <Sun size={14} className="text-primary" />
+                    ) : (
+                      <Moon size={14} className="text-primary" />
+                    )}
+                    {theme === 'dark' ? 'Cambiar a tema claro' : 'Cambiar a tema oscuro'}
+                  </button>
+                  <button
+                    type="button"
                     onClick={() => navigate('/configuracion')}
-                    className="w-full text-left px-3 py-2 rounded-lg text-xs font-medium text-foreground hover:bg-white/[0.05] flex items-center gap-2"
+                    className="w-full text-left px-3 py-2 rounded-lg text-xs font-medium text-foreground hover:bg-secondary/70 flex items-center gap-2"
                   >
                     <UserCog size={14} className="text-primary" />
                     Configuración de cuenta
@@ -818,7 +861,7 @@ export function CrmShell({ children }: { children: ReactNode }) {
                   <button
                     type="button"
                     onClick={() => void signOutCrm()}
-                    className="w-full text-left px-3 py-2 rounded-lg text-xs font-medium text-muted-foreground hover:text-white hover:bg-white/[0.05] flex items-center gap-2"
+                    className="w-full text-left px-3 py-2 rounded-lg text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-secondary/70 flex items-center gap-2"
                   >
                     <LogOut size={14} />
                     Cerrar sesión

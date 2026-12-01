@@ -14,13 +14,13 @@ export function Button({
   const base =
     'inline-flex items-center justify-center gap-2 rounded-lg font-semibold transition-all disabled:opacity-50 disabled:pointer-events-none whitespace-nowrap shrink-0';
   const variants: Record<string, string> = {
-    primary: 'btn-gold-cta',
-    secondary: 'bg-[#1a1a1a] text-foreground border border-white/10 hover:bg-[#232323]',
+    primary: 'btn-brand-cta',
+    secondary: 'bg-secondary text-secondary-foreground border border-border hover:bg-muted',
     outline:
-      'border border-white/15 bg-[#121212] text-foreground hover:border-[#D6B56D]/50 hover:bg-[#181818]',
-    ghost: 'text-foreground hover:bg-white/[0.06]',
+      'border border-border bg-card text-foreground hover:border-primary/50 hover:bg-secondary/70',
+    ghost: 'text-foreground hover:bg-secondary/70',
     destructive:
-      'bg-[#261215] text-[#fca5a5] border border-[#7f1d1d]/60 hover:bg-[#33161a]',
+      'bg-[var(--destructive-soft)] text-destructive border border-[var(--destructive-border)] hover:opacity-90',
     link: 'text-primary hover:underline',
   };
   const sizes: Record<string, string> = {
@@ -87,7 +87,7 @@ export function Modal({
             type="button"
             onClick={onClose}
             aria-label="Cerrar"
-            className="p-1.5 rounded-lg text-muted-foreground hover:bg-white/[0.06] hover:text-foreground"
+            className="p-1.5 rounded-lg text-muted-foreground hover:bg-secondary hover:text-foreground"
           >
             <X size={18} />
           </button>
@@ -238,7 +238,7 @@ export function WorkspaceTabs({
   onNavigate: (to: string) => void;
 }) {
   return (
-    <div className="inline-flex flex-wrap items-center gap-1 p-1 rounded-xl bg-[#121212] border border-white/10 mb-6">
+    <div className="inline-flex flex-wrap items-center gap-1 p-1 rounded-xl bg-secondary/70 border border-border mb-6">
       {items.map((item) => {
         const active = activePath === item.path;
         return (
@@ -248,8 +248,8 @@ export function WorkspaceTabs({
             onClick={() => onNavigate(item.path)}
             className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all whitespace-nowrap ${
               active
-                ? 'bg-[#D6B56D] text-[#080808] shadow-sm'
-                : 'text-muted-foreground hover:text-white hover:bg-white/[0.04]'
+                ? 'bg-primary text-primary-foreground shadow-sm'
+                : 'text-muted-foreground hover:text-foreground hover:bg-card/60'
             }`}
           >
             {item.label}
@@ -307,7 +307,7 @@ export function Pager({
 
 export function EntityMark({ name }: { name: string | undefined }) {
   return (
-    <span className="inline-flex size-9 shrink-0 items-center justify-center rounded-lg bg-[#1A160E] border border-[#D6B56D]/25 font-bold text-[#D6B56D] text-xs">
+    <span className="inline-flex size-9 shrink-0 items-center justify-center rounded-lg bg-accent border border-primary/30 font-bold text-primary text-xs">
       {name?.slice(0, 2).toUpperCase() || <Building2 size={17} />}
     </span>
   );

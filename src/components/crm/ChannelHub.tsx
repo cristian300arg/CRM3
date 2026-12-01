@@ -985,7 +985,7 @@ export function ChannelHub({ mode = 'all' }: { mode?: 'all' | 'mails' }) {
                 className="field"
                 value={igInput}
                 onChange={(e) => setIgInput(e.target.value)}
-                placeholder="@usuario.gmotions"
+                placeholder="@usuario.belira"
               />
             </div>
             <div>
@@ -1880,7 +1880,7 @@ export function ChannelHub({ mode = 'all' }: { mode?: 'all' | 'mails' }) {
               name="subject"
               className="field"
               required
-              placeholder="GMOTIONS · Seguimiento"
+              placeholder="BELIRA · Seguimiento"
             />
           </div>
 

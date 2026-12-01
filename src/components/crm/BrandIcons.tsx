@@ -1,13 +1,11 @@
 import { useId } from 'react';
 import { Mail } from 'lucide-react';
 
-export function GmotionsEmblem({ size = 48, className = '' }: { size?: number; className?: string }) {
+export function BeliraEmblem({ size = 48, className = '' }: { size?: number; className?: string }) {
   const haloId = useId();
-  const cBaseGradId = useId();
-  const cSpecGradId = useId();
-  const sevenGradId = useId();
-  const bevelLightId = useId();
-  const bevelGoldId = useId();
+  const topGradId = useId();
+  const bottomGradId = useId();
+  const sheenId = useId();
 
   return (
     <svg
@@ -19,70 +17,47 @@ export function GmotionsEmblem({ size = 48, className = '' }: { size?: number; c
       aria-hidden="true"
     >
       <defs>
-        <radialGradient id={haloId} cx="52%" cy="50%" r="50%">
-          <stop offset="0%" stopColor="#D6B56D" stopOpacity="0.22" />
-          <stop offset="65%" stopColor="#D6B56D" stopOpacity="0.06" />
-          <stop offset="100%" stopColor="#D6B56D" stopOpacity="0" />
+        <radialGradient id={haloId} cx="50%" cy="50%" r="50%">
+          <stop offset="0%" stopColor="#8B5CF6" stopOpacity="0.28" />
+          <stop offset="65%" stopColor="#3B82F6" stopOpacity="0.10" />
+          <stop offset="100%" stopColor="#8B5CF6" stopOpacity="0" />
         </radialGradient>
 
-        {/* Left C piece: brushed platinum-champagne metallic gradient */}
-        <linearGradient id={cBaseGradId} x1="28" y1="14" x2="70" y2="106" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#D7C3A4" />
-          <stop offset="22%" stopColor="#FFF7E6" />
-          <stop offset="46%" stopColor="#D9C8B2" />
-          <stop offset="72%" stopColor="#7C6B57" />
-          <stop offset="92%" stopColor="#B49E83" />
-          <stop offset="100%" stopColor="#948069" />
+        <linearGradient id={topGradId} x1="22" y1="16" x2="94" y2="62" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#38BDF8" />
+          <stop offset="45%" stopColor="#3B82F6" />
+          <stop offset="100%" stopColor="#7C3AED" />
         </linearGradient>
 
-        {/* Secondary radial sheen on top-left of the C */}
-        <radialGradient id={cSpecGradId} cx="35%" cy="28%" r="45%">
-          <stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.72" />
-          <stop offset="50%" stopColor="#F5E6CA" stopOpacity="0.22" />
-          <stop offset="100%" stopColor="#FFFFFF" stopOpacity="0" />
-        </radialGradient>
-
-        {/* Right 7 piece: rich warm brushed gold */}
-        <linearGradient id={sevenGradId} x1="60" y1="52" x2="103" y2="105" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#FFF1BD" />
-          <stop offset="24%" stopColor="#F4CD73" />
-          <stop offset="62%" stopColor="#DDA441" />
-          <stop offset="100%" stopColor="#B87D22" />
+        <linearGradient id={bottomGradId} x1="28" y1="52" x2="98" y2="104" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#4F46E5" />
+          <stop offset="52%" stopColor="#8B5CF6" />
+          <stop offset="100%" stopColor="#C084FC" />
         </linearGradient>
 
-        {/* Subtle 3D chamfer edge highlights */}
-        <linearGradient id={bevelLightId} x1="16" y1="14" x2="88" y2="104" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.75" />
-          <stop offset="55%" stopColor="#E6D4B8" stopOpacity="0.25" />
-          <stop offset="100%" stopColor="#5C4D3B" stopOpacity="0.45" />
-        </linearGradient>
-        <linearGradient id={bevelGoldId} x1="60" y1="52" x2="104" y2="105" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#FFF8D6" stopOpacity="0.85" />
-          <stop offset="50%" stopColor="#F4CE74" stopOpacity="0.35" />
-          <stop offset="100%" stopColor="#7D5110" stopOpacity="0.55" />
+        <linearGradient id={sheenId} x1="28" y1="18" x2="86" y2="96" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.45" />
+          <stop offset="50%" stopColor="#C4B5FD" stopOpacity="0.12" />
+          <stop offset="100%" stopColor="#FFFFFF" stopOpacity="0.20" />
         </linearGradient>
       </defs>
 
       <circle cx="60" cy="60" r="56" fill={`url(#${haloId})`} />
 
-      {/* Left Sculpted Champagne-Platinum C Sweep */}
+      {/* Top ribbon loop of stylized B */}
       <path
-        d="M 94.8 31.2 C 86.2 19.6 73.1 13 58.6 13 C 33.4 13 13 33.4 13 58.8 C 13 84.5 33.2 105.5 58.4 106.4 L 74.2 84.4 C 70.1 86.3 65.4 87.2 60.2 87.2 C 44.6 87.2 32.6 74.6 32.6 58.9 C 32.6 43.4 44.8 31.2 60.4 31.2 C 68.4 31.2 75.7 34.8 80.7 40.9 L 94.8 31.2 Z"
-        fill={`url(#${cBaseGradId})`}
-        stroke={`url(#${bevelLightId})`}
+        d="M31 21H67.5C82.4 21 92 28.8 92 40C92 49.4 84.8 55.6 74.6 57.6C61.8 60.1 47.2 59.6 35.8 59.6L47.5 44.8H63.8C69.4 44.8 72.8 42.6 72.8 39.2C72.8 35.6 69.4 33.6 63.8 33.6H43.4L31 50.6V21Z"
+        fill={`url(#${topGradId})`}
+        stroke={`url(#${sheenId})`}
         strokeWidth="1.2"
         strokeLinejoin="round"
       />
-      <path
-        d="M 94.8 31.2 C 86.2 19.6 73.1 13 58.6 13 C 33.4 13 13 33.4 13 58.8 C 13 84.5 33.2 105.5 58.4 106.4 L 74.2 84.4 C 70.1 86.3 65.4 87.2 60.2 87.2 C 44.6 87.2 32.6 74.6 32.6 58.9 C 32.6 43.4 44.8 31.2 60.4 31.2 C 68.4 31.2 75.7 34.8 80.7 40.9 L 94.8 31.2 Z"
-        fill={`url(#${cSpecGradId})`}
-      />
 
-      {/* Right Sculpted Warm Gold 7 Hook separated by diagonal slit */}
+      {/* Bottom sweeping ribbon loop of stylized B */}
       <path
-        d="M 62.5 52.5 L 101.2 52.5 C 104.2 52.5 106.5 54.8 106.2 57.8 C 104.7 79.4 88.6 101.6 64.2 106.5 C 74.8 96.4 81.4 84.2 82.8 70.6 L 62.5 70.6 C 61.1 70.6 60 69.5 60 68.1 L 60 55 C 60 53.6 61.1 52.5 62.5 52.5 Z"
-        fill={`url(#${sevenGradId})`}
-        stroke={`url(#${bevelGoldId})`}
+        d="M31 50.6L43.2 44.8H69.6C85.6 44.8 96 53.6 96 67.4C96 82.6 83.8 94.5 65.2 94.5H27.8L38.6 80.2H62.8C71 80.2 75.8 75.8 75.8 69.4C75.8 63.4 70.6 59.4 62.4 59.4H39.8L31 70.2V50.6Z"
+        fill={`url(#${bottomGradId})`}
+        stroke={`url(#${sheenId})`}
         strokeWidth="1.2"
         strokeLinejoin="round"
       />
@@ -90,7 +65,7 @@ export function GmotionsEmblem({ size = 48, className = '' }: { size?: number; c
   );
 }
 
-export function GmotionsLogo({
+export function BeliraLogo({
   variant = 'vertical',
   className = '',
 }: {
@@ -98,18 +73,18 @@ export function GmotionsLogo({
   className?: string;
 }) {
   if (variant === 'mark') {
-    return <GmotionsEmblem size={42} className={className} />;
+    return <BeliraEmblem size={42} className={className} />;
   }
 
   if (variant === 'horizontal') {
     return (
       <div className={`inline-flex items-center gap-3 ${className}`}>
-        <GmotionsEmblem size={42} className="shrink-0" />
+        <BeliraEmblem size={42} className="shrink-0" />
         <div className="min-w-0 leading-none">
-          <p className="text-[18px] font-extrabold tracking-[0.08em] text-white whitespace-nowrap">
-            GMOTIONS
+          <p className="text-[19px] font-extrabold tracking-[0.07em] text-foreground whitespace-nowrap">
+            BELIRA
           </p>
-          <p className="text-[11.5px] font-medium text-[#e4e4e7] mt-1 whitespace-nowrap">
+          <p className="text-[11.5px] font-medium text-muted-foreground mt-1 whitespace-nowrap">
             Tu negocio conectado
           </p>
         </div>
@@ -119,16 +94,19 @@ export function GmotionsLogo({
 
   return (
     <div className={`flex flex-col items-center text-center select-none ${className}`}>
-      <GmotionsEmblem size={66} />
-      <p className="mt-2 text-[24px] font-extrabold tracking-[0.07em] text-white leading-none whitespace-nowrap">
-        GMOTIONS
+      <BeliraEmblem size={66} />
+      <p className="mt-1.5 text-[25px] font-extrabold tracking-[0.07em] text-foreground leading-none whitespace-nowrap">
+        BELIRA
       </p>
-      <p className="mt-1.5 text-[12px] font-medium text-[#e4e4e7] tracking-[0.01em] whitespace-nowrap">
+      <p className="mt-1.5 text-[12px] font-medium text-muted-foreground tracking-[0.01em] whitespace-nowrap">
         Tu negocio conectado
       </p>
     </div>
   );
 }
+
+export const GmotionsEmblem = BeliraEmblem;
+export const GmotionsLogo = BeliraLogo;
 
 export function WhatsAppBrandIcon({ size = 34 }: { size?: number }) {
   const iconSize = Math.round(size * 0.58);
@@ -185,7 +163,7 @@ export function InstagramBrandIcon({ size = 34 }: { size?: number }) {
 export function EmailChannelIcon({ size = 34 }: { size?: number }) {
   return (
     <span
-      className="inline-flex items-center justify-center rounded-xl shrink-0 border border-[#D6B56D]/35 bg-[#1A160E] text-[#D6B56D]"
+      className="inline-flex items-center justify-center rounded-xl shrink-0 border border-primary/30 bg-primary/12 text-primary"
       style={{ width: size, height: size }}
       aria-hidden="true"
     >

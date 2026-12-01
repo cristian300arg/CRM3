@@ -167,7 +167,7 @@ export function FloatingInboxBubble() {
           contact?.email ||
           String(brand?.details?.email ?? inv?.details?.email ?? '');
         setReplyTo(fallback);
-        const subj = msg.subject || 'Seguimiento GMOTIONS';
+        const subj = msg.subject || 'Seguimiento BELIRA';
         setReplySubject(/^re:/i.test(subj) ? subj : `Re: ${subj}`);
       }
     } else if (selectedItem.channel === 'whatsapp') {
@@ -374,7 +374,7 @@ export function FloatingInboxBubble() {
       const entity = resolveTargetEntity();
       setPendingGmailConfirm({
         to,
-        subject: replySubject.trim() || 'Re: GMOTIONS',
+        subject: replySubject.trim() || 'Re: BELIRA',
         body: text || 'Adjunto archivo(s).',
         area: replyArea,
         threadId: selectedItem.gmailItem?.threadId,

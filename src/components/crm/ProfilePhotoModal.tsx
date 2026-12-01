@@ -3,6 +3,7 @@ import {
   Camera,
   LoaderCircle,
   Move,
+  Pencil,
   RotateCw,
   Save,
   Trash2,
@@ -23,6 +24,7 @@ export function UserAvatar({
   textClass = 'text-xs',
   showOnline = false,
   onlineDotClass = 'size-2.5',
+  showEditPencil = false,
 }: {
   name: string;
   avatarUrl?: string | null;
@@ -30,11 +32,17 @@ export function UserAvatar({
   textClass?: string;
   showOnline?: boolean;
   onlineDotClass?: string;
+  showEditPencil?: boolean;
 }) {
   const safeSrc = safeAvatarUrl(avatarUrl);
   return (
     <span
-      className={`relative inline-flex ${sizeClass} shrink-0 rounded-full bg-gradient-to-br from-[#2b2416] to-[#111113] border border-[#D6B56D]/55 items-center justify-center font-bold text-[#F5DF9D] shadow-md overflow-visible`}
+      className={`relative inline-flex ${sizeClass} shrink-0 rounded-full border items-center justify-center font-bold shadow-md overflow-visible`}
+      style={{
+        background: 'var(--avatar-bg)',
+        borderColor: 'var(--avatar-border)',
+        color: 'var(--avatar-text)',
+      }}
     >
       {safeSrc ? (
         <img
@@ -45,9 +53,17 @@ export function UserAvatar({
       ) : (
         <span className={textClass}>{userInitials(name)}</span>
       )}
+      {showEditPencil && (
+        <span
+          className="absolute -top-1 -right-1 size-[18px] rounded-full bg-card border border-primary/80 text-primary flex items-center justify-center shadow-sm ring-2 ring-background"
+          aria-hidden="true"
+        >
+          <Pencil size={9} strokeWidth={2.4} />
+        </span>
+      )}
       {showOnline && (
         <span
-          className={`absolute bottom-0 right-0 ${onlineDotClass} rounded-full bg-[#22c55e] ring-2 ring-[#080808]`}
+          className={`absolute bottom-0 right-0 ${onlineDotClass} rounded-full bg-[#22c55e] ring-2 ring-background`}
           aria-hidden="true"
         />
       )}
@@ -140,7 +156,7 @@ export function ProfilePhotoModal({
     const maxPanY = Math.max(0, (drawnH - size) / 2);
 
     ctx.clearRect(0, 0, size, size);
-    ctx.fillStyle = '#080808';
+    ctx.fillStyle = '#07060d';
     ctx.fillRect(0, 0, size, size);
     ctx.save();
     ctx.translate(size / 2 + offsetX * maxPanX, size / 2 + offsetY * maxPanY);
@@ -264,9 +280,7 @@ export function ProfilePhotoModal({
           onDragLeave={() => setDragOver(false)}
           onDrop={onDropFile}
           className={`rounded-xl border border-dashed p-5 flex flex-col items-center gap-3 transition-colors ${
-            dragOver
-              ? 'border-[#D6B56D] bg-[#D6B56D]/10'
-              : 'border-white/15 bg-[#0f0f10]'
+            dragOver ? 'border-primary bg-primary/10' : 'border-border bg-secondary/40'
           }`}
         >
           {sourceUrl ? (
@@ -279,20 +293,24 @@ export function ProfilePhotoModal({
                 onPointerMove={onCanvasPointerMove}
                 onPointerUp={onCanvasPointerUp}
                 onPointerCancel={onCanvasPointerUp}
-                className={`size-44 rounded-full border-2 border-[#D6B56D]/70 shadow-lg bg-[#080808] ${
+                className={`size-44 rounded-full border-2 border-primary/70 shadow-lg bg-background ${
                   zoom > 1.01 ? 'cursor-grab active:cursor-grabbing' : 'cursor-default'
                 }`}
               />
-              <span className="absolute bottom-2 right-2 size-4 rounded-full bg-[#22c55e] ring-2 ring-[#080808]" />
+              <span className="absolute bottom-2 right-2 size-4 rounded-full bg-[#22c55e] ring-2 ring-background" />
             </div>
           ) : (
             <button
               type="button"
               onClick={() => fileInputRef.current?.click()}
-              className="group relative size-36 rounded-full bg-gradient-to-br from-[#2b2416] to-[#111113] border-2 border-[#D6B56D]/55 flex flex-col items-center justify-center text-[#F5DF9D] hover:border-[#D6B56D] transition-all"
+              className="group relative size-36 rounded-full border-2 border-primary/50 flex flex-col items-center justify-center hover:border-primary transition-all"
+              style={{
+                background: 'var(--avatar-bg)',
+                color: 'var(--avatar-text)',
+              }}
             >
               <span className="text-3xl font-bold">{userInitials(displayUserName)}</span>
-              <span className="mt-1 inline-flex items-center gap-1 text-[11px] text-white/75 group-hover:text-white">
+              <span className="mt-1 inline-flex items-center gap-1 text-[11px] opacity-80 group-hover:opacity-100">
                 <Camera size={12} />
                 Subir foto
               </span>
@@ -333,10 +351,10 @@ export function ProfilePhotoModal({
         </div>
 
         {sourceUrl && (
-          <div className="space-y-3 rounded-xl border border-white/10 bg-[#121213] p-4">
+          <div className="space-y-3 rounded-xl border border-border bg-secondary/40 p-4">
             <div className="flex items-center gap-3">
               <ZoomIn size={15} className="text-primary shrink-0" />
-              <label htmlFor="avatar-zoom" className="text-xs font-medium text-white w-14 shrink-0">
+              <label htmlFor="avatar-zoom" className="text-xs font-medium text-foreground w-14 shrink-0">
                 Zoom ({zoom.toFixed(1)}x)
               </label>
               <input
@@ -354,7 +372,7 @@ export function ProfilePhotoModal({
                     setOffsetY(0);
                   }
                 }}
-                className="flex-1 accent-[#D6B56D]"
+                className="flex-1 accent-primary"
               />
             </div>
 

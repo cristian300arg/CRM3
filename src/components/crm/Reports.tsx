@@ -108,7 +108,7 @@ export function Reports() {
   async function handleExportBrands() {
     setBusyKey('brands');
     try {
-      await exportSheet(data.brands, brandFields, 'gmotions_marcas', exportFormat);
+      await exportSheet(data.brands, brandFields, 'belira_marcas', exportFormat);
       toast.success(`Marcas exportadas en ${exportFormat.toUpperCase()}.`);
     } catch {
       toast.error('No se pudo exportar marcas.');
@@ -123,7 +123,7 @@ export function Reports() {
       await exportSheet(
         data.investors,
         investorFields,
-        'gmotions_contactos_inversores',
+        'belira_contactos_inversores',
         exportFormat,
       );
       toast.success(`Contactos e inversores exportados en ${exportFormat.toUpperCase()}.`);
@@ -148,7 +148,7 @@ export function Reports() {
         { key: 'expected_close_date', label: 'Cierre estimado', type: 'date' as const },
         { key: 'next_action', label: 'Próxima acción', type: 'text' as const },
       ];
-      await exportSheet(data.opportunities, oppFields, 'gmotions_oportunidades', exportFormat);
+      await exportSheet(data.opportunities, oppFields, 'belira_oportunidades', exportFormat);
       toast.success(`Oportunidades exportadas en ${exportFormat.toUpperCase()}.`);
     } catch {
       toast.error('No se pudo exportar oportunidades.');
@@ -289,7 +289,7 @@ export function Reports() {
         <section className="panel p-5 space-y-4">
           <div className="flex items-center justify-between">
             <div>
-              <h2 className="font-semibold text-white">Marcas por rubro</h2>
+              <h2 className="font-semibold text-foreground">Marcas por rubro</h2>
               <p className="text-xs text-muted-foreground mt-0.5">Distribución actual de cartera</p>
             </div>
             <BarChart3 size={17} className="text-primary" />
@@ -320,7 +320,7 @@ export function Reports() {
         <section className="panel p-5 space-y-4">
           <div className="flex items-center justify-between">
             <div>
-              <h2 className="font-semibold text-white">Distribución geográfica</h2>
+              <h2 className="font-semibold text-foreground">Distribución geográfica</h2>
               <p className="text-xs text-muted-foreground mt-0.5">Marcas por provincia</p>
             </div>
             <Building2 size={17} className="text-primary" />
@@ -349,7 +349,7 @@ export function Reports() {
         <section className="panel p-5 space-y-4">
           <div className="flex items-center justify-between">
             <div>
-              <h2 className="font-semibold text-white">Actividad por canal</h2>
+              <h2 className="font-semibold text-foreground">Actividad por canal</h2>
               <p className="text-xs text-muted-foreground mt-0.5">
                 Mensajes registrados en el CRM
               </p>
@@ -358,7 +358,7 @@ export function Reports() {
           </div>
 
           <div className="space-y-3 pt-1">
-            <div className="flex items-center justify-between p-3 rounded-xl bg-white/[0.03] border border-white/8">
+            <div className="flex items-center justify-between p-3 rounded-xl bg-secondary/45 border border-border">
               <div className="flex items-center gap-3">
                 <WhatsAppBrandIcon size={32} />
                 <div>
@@ -369,7 +369,7 @@ export function Reports() {
               <span className="text-lg font-bold tabular-nums">{summary.waMsgs}</span>
             </div>
 
-            <div className="flex items-center justify-between p-3 rounded-xl bg-white/[0.03] border border-white/8">
+            <div className="flex items-center justify-between p-3 rounded-xl bg-secondary/45 border border-border">
               <div className="flex items-center gap-3">
                 <InstagramBrandIcon size={32} />
                 <div>
@@ -380,7 +380,7 @@ export function Reports() {
               <span className="text-lg font-bold tabular-nums">{summary.igMsgs}</span>
             </div>
 
-            <div className="flex items-center justify-between p-3 rounded-xl bg-white/[0.03] border border-white/8">
+            <div className="flex items-center justify-between p-3 rounded-xl bg-secondary/45 border border-border">
               <div className="flex items-center gap-3">
                 <EmailChannelIcon size={32} />
                 <div>
@@ -402,7 +402,7 @@ export function Reports() {
       <section className="panel p-6">
         <div className="flex flex-wrap items-center justify-between gap-4 mb-5">
           <div>
-            <h2 className="text-base font-bold text-white">Centro de descargas y auditoría</h2>
+            <h2 className="text-base font-bold text-foreground">Centro de descargas y auditoría</h2>
             <p className="text-xs text-muted-foreground mt-0.5">
               Exportá tus bases reales en {exportFormat.toUpperCase()} o consultá el registro de
               cambios del equipo ({access.email}).
@@ -419,10 +419,10 @@ export function Reports() {
             type="button"
             disabled={busyKey !== null}
             onClick={handleExportBrands}
-            className="panel p-4 text-left hover:border-[#D6B56D]/40 transition-colors flex items-center justify-between gap-3"
+            className="panel p-4 text-left hover:border-primary/45 transition-colors flex items-center justify-between gap-3"
           >
             <div>
-              <p className="text-sm font-semibold text-white">Cartera de Marcas</p>
+              <p className="text-sm font-semibold text-foreground">Cartera de Marcas</p>
               <p className="text-xs text-muted-foreground mt-0.5 tabular-nums">
                 {data.brands.length} registros
               </p>
@@ -438,10 +438,10 @@ export function Reports() {
             type="button"
             disabled={busyKey !== null}
             onClick={handleExportLeads}
-            className="panel p-4 text-left hover:border-[#D6B56D]/40 transition-colors flex items-center justify-between gap-3"
+            className="panel p-4 text-left hover:border-primary/45 transition-colors flex items-center justify-between gap-3"
           >
             <div>
-              <p className="text-sm font-semibold text-white">Contactos / Inversores</p>
+              <p className="text-sm font-semibold text-foreground">Contactos / Inversores</p>
               <p className="text-xs text-muted-foreground mt-0.5 tabular-nums">
                 {data.investors.length} registros
               </p>
@@ -457,10 +457,10 @@ export function Reports() {
             type="button"
             disabled={busyKey !== null}
             onClick={handleExportOpportunities}
-            className="panel p-4 text-left hover:border-[#D6B56D]/40 transition-colors flex items-center justify-between gap-3"
+            className="panel p-4 text-left hover:border-primary/45 transition-colors flex items-center justify-between gap-3"
           >
             <div>
-              <p className="text-sm font-semibold text-white">Oportunidades / Pipeline</p>
+              <p className="text-sm font-semibold text-foreground">Oportunidades / Pipeline</p>
               <p className="text-xs text-muted-foreground mt-0.5 tabular-nums">
                 {data.opportunities.length} registros
               </p>
@@ -476,10 +476,10 @@ export function Reports() {
             type="button"
             disabled={busyKey !== null}
             onClick={handleFullBackup}
-            className="panel-gold p-4 text-left hover:border-[#D6B56D]/60 transition-colors flex items-center justify-between gap-3"
+            className="panel-brand p-4 text-left hover:border-primary/60 transition-colors flex items-center justify-between gap-3"
           >
             <div>
-              <p className="text-sm font-semibold text-white">Respaldo Total ZIP</p>
+              <p className="text-sm font-semibold text-foreground">Respaldo Total ZIP</p>
               <p className="text-xs text-muted-foreground mt-0.5">Todas las colecciones</p>
             </div>
             {busyKey === 'backup' ? (
