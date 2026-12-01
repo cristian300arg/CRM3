@@ -2137,9 +2137,11 @@ export function Settings() {
                     ) : (
                       <AlertTriangle size={15} className="text-primary" />
                     )}
-                    {zipReport.valid
+                    {zipReport.valid && zipReport.assetsComplete
                       ? 'Archivo ZIP íntegro y verificado'
-                      : 'Se detectaron observaciones en el ZIP'}
+                      : zipReport.valid
+                        ? 'ZIP válido, con archivos pendientes'
+                        : 'Se detectaron observaciones en el ZIP'}
                   </span>
                   <span className="tabular-nums text-muted-foreground">
                     {zipReport.totalRecords} registros
@@ -2164,6 +2166,22 @@ export function Settings() {
                   <p className="text-primary font-medium">
                     Checksum distinto en: {zipReport.checksumMismatches.join(', ')}
                   </p>
+                )}
+                <p className="text-muted-foreground">
+                  Archivos binarios incluidos: <strong>{zipReport.assetsIncluded}</strong>
+                  {zipReport.missingAssets.length > 0
+                    ? ` · Pendientes: ${zipReport.missingAssets.length}`
+                    : ' · Sin faltantes informados'}
+                </p>
+                {zipReport.missingAssets.length > 0 && (
+                  <ul className="list-disc pl-5 text-primary">
+                    {zipReport.missingAssets.slice(0, 8).map((item, index) => (
+                      <li key={index}>{item}</li>
+                    ))}
+                    {zipReport.missingAssets.length > 8 && (
+                      <li>Y {zipReport.missingAssets.length - 8} archivo(s) más.</li>
+                    )}
+                  </ul>
                 )}
                 <div className="flex flex-wrap gap-1.5 pt-1">
                   {Object.entries(zipReport.counts).map(([col, cnt]) => (
