@@ -1770,6 +1770,22 @@ export async function exportTemplate(fields: Field[], name: string, format: 'csv
   );
 }
 
+export interface BackupArchiveAsset {
+  path: string;
+  blob: Blob;
+  source: 'document_version' | 'message_attachment';
+  recordId: string;
+  fileName: string;
+  mimeType: string;
+}
+
+export interface BackupArchiveMissingAsset {
+  source: 'document_version' | 'message_attachment';
+  recordId: string;
+  fileName: string;
+  reason: string;
+}
+
 export interface BackupZipResult {
   fileName: string;
   sizeBytes: number;
@@ -1777,6 +1793,9 @@ export interface BackupZipResult {
   totalRecords: number;
   collectionsIncluded: string[];
   counts: Record<string, number>;
+  assetsIncluded: number;
+  assetsMissing: number;
+  assetsBytes: number;
 }
 
 export async function computeBytesSha256(bytes: Uint8Array): Promise<string> {
@@ -1800,6 +1819,8 @@ export async function buildBackupZip(
     triggerMode?: 'manual' | 'scheduled';
     organizationId?: string;
     organizationName?: string;
+    assets?: BackupArchiveAsset[];
+    missingAssets?: BackupArchiveMissingAsset[];
   },
 ): Promise<BackupZipResult> {
   const { zipSync, strToU8 } = await import('fflate');
@@ -1811,14 +1832,67 @@ export async function buildBackupZip(
   const collectionChecksums: Record<string, string> = {};
   for (const [name, list] of Object.entries(collections)) {
     const bytes = strToU8(JSON.stringify(list, null, 2));
-    dataFiles[`datos/${name}.json`] = bytes;
+    dataFiles['datos/' + name + '.json'] = bytes;
     const hash = await computeBytesSha256(bytes);
     if (hash) collectionChecksums[name] = hash;
   }
 
+  const archiveFiles: Record<string, Uint8Array> = {};
+  const includedAssets: Array<{
+    path: string;
+    source: BackupArchiveAsset['source'];
+    record_id: string;
+    file_name: string;
+    mime_type: string;
+    size_bytes: number;
+    sha256: string | null;
+  }> = [];
+  let assetsBytes = 0;
+
+  for (const asset of options?.assets ?? []) {
+    const safeParts = asset.path
+      .replace(/\\/g, '/')
+      .split('/')
+      .filter((part) => part && part !== '.' && part !== '..')
+      .map((part) => part.replace(/[^\w.\-() ]+/g, '_').trim().replace(/\s+/g, '_'));
+    let archivePath = safeParts.join('/');
+    if (!archivePath.startsWith('archivos/')) archivePath = 'archivos/' + archivePath;
+    if (archivePath === 'archivos/' || archivePath === 'archivos') continue;
+
+    const bytes = new Uint8Array(await asset.blob.arrayBuffer());
+    if (bytes.byteLength === 0) continue;
+    const originalPath = archivePath;
+    let suffix = 1;
+    while (archiveFiles[archivePath] || dataFiles[archivePath]) {
+      const dot = originalPath.lastIndexOf('.');
+      archivePath = dot > originalPath.lastIndexOf('/') + 1
+        ? originalPath.slice(0, dot) + '-' + suffix++ + originalPath.slice(dot)
+        : originalPath + '-' + suffix++;
+    }
+    archiveFiles[archivePath] = bytes;
+    assetsBytes += bytes.byteLength;
+    includedAssets.push({
+      path: archivePath,
+      source: asset.source,
+      record_id: asset.recordId,
+      file_name: asset.fileName,
+      mime_type: asset.mimeType,
+      size_bytes: bytes.byteLength,
+      sha256: (await computeBytesSha256(bytes)) || null,
+    });
+  }
+
+  const missingAssets = options?.missingAssets ?? [];
+  const assetsManifest = {
+    schema_version: 1,
+    included: includedAssets,
+    missing: missingAssets,
+    note: 'Los enlaces externos se conservan en datos/message_attachments.json; no se descargan porque pueden ser temporales o requerir autenticación.',
+  };
+
   const manifest = {
     app: 'BELIRA',
-    schema_version: 'etapa-7',
+    schema_version: 'etapa-7-backup-2',
     organization_id: options?.organizationId || null,
     organization_name: options?.organizationName || null,
     exported_at: new Date().toISOString(),
@@ -1827,16 +1901,38 @@ export async function buildBackupZip(
     total_records: totalRecords,
     counts,
     collection_checksums: collectionChecksums,
+    assets_included: includedAssets.length,
+    assets_missing: missingAssets.length,
+    assets_bytes: assetsBytes,
   };
+
+  const restoreInstructions = [
+    'BELIRA CRM — CONTENIDO DEL RESPALDO',
+    '',
+    '1. respaldo.json contiene los datos generales del respaldo y los conteos por colección.',
+    '2. datos/*.json contiene los registros exportados de cada colección de Firestore.',
+    '3. archivos/documentos contiene los binarios descargados de las versiones documentales.',
+    '4. archivos/adjuntos-mensajes contiene los adjuntos que estaban incrustados como data URL.',
+    '5. manifiesto_archivos.json enumera los archivos incluidos y los que no pudieron incorporarse.',
+    '',
+    'IMPORTANTE:',
+    '- Este ZIP es una copia de seguridad; no restaura datos automáticamente.',
+    '- No importes los JSON directamente sobre una base en producción sin revisar IDs, organización y permisos.',
+    '- Los adjuntos que solo tenían una URL externa se conservan como metadatos/URL en datos/message_attachments.json.',
+    '- Verificá el ZIP desde BELIRA antes de guardarlo como copia definitiva.',
+  ].join('\n');
 
   const files: Record<string, Uint8Array> = {
     'respaldo.json': strToU8(JSON.stringify(manifest, null, 2)),
+    'manifiesto_archivos.json': strToU8(JSON.stringify(assetsManifest, null, 2)),
+    'LEEME_RESTAURACION.txt': strToU8(restoreInstructions),
     ...dataFiles,
+    ...archiveFiles,
   };
   const zipped = zipSync(files, { level: 6 });
   const zipBytes = new Uint8Array(zipped);
   const checksumSha256 = await computeBytesSha256(zipBytes);
-  const fileName = `respaldo-belira-${new Date().toISOString().slice(0, 10)}.zip`;
+  const fileName = 'respaldo-belira-' + new Date().toISOString().slice(0, 10) + '.zip';
   download(fileName, zipBytes, 'application/zip');
 
   return {
@@ -1846,11 +1942,15 @@ export async function buildBackupZip(
     totalRecords,
     collectionsIncluded,
     counts,
+    assetsIncluded: includedAssets.length,
+    assetsMissing: missingAssets.length,
+    assetsBytes,
   };
 }
 
 export interface BackupVerificationReport {
   valid: boolean;
+  assetsComplete: boolean;
   fileName: string;
   fileSizeBytes: number;
   zipSha256: string;
@@ -1859,6 +1959,8 @@ export interface BackupVerificationReport {
   exportedBy: string | null;
   totalRecords: number;
   counts: Record<string, number>;
+  assetsIncluded: number;
+  missingAssets: string[];
   checksumMismatches: string[];
   errors: string[];
 }
@@ -1871,11 +1973,13 @@ export async function inspectBackupZip(file: File): Promise<BackupVerificationRe
 
   const errors: string[] = [];
   const checksumMismatches: string[] = [];
+  const missingAssets: string[] = [];
   let counts: Record<string, number> = {};
   let totalRecords = 0;
   let app: string | null = null;
   let exportedAt: string | null = null;
   let exportedBy: string | null = null;
+  let assetsIncluded = 0;
 
   try {
     const entries = unzipSync(zipBytes);
@@ -1903,7 +2007,7 @@ export async function inspectBackupZip(file: File): Promise<BackupVerificationRe
       try {
         const parsed = JSON.parse(strFromU8(rawBytes));
         if (!Array.isArray(parsed)) {
-          errors.push(`La colección ${colName} no contiene un listado válido.`);
+          errors.push('La colección ' + colName + ' no contiene un listado válido.');
           continue;
         }
         counts[colName] = parsed.length;
@@ -1915,12 +2019,40 @@ export async function inspectBackupZip(file: File): Promise<BackupVerificationRe
           }
         }
       } catch {
-        errors.push(`No se pudo leer el JSON de ${colName}.`);
+        errors.push('No se pudo leer el JSON de ' + colName + '.');
       }
     }
 
     if (Object.keys(counts).length === 0) {
       errors.push('El archivo ZIP no contiene colecciones bajo datos/*.json.');
+    }
+
+    const assetsManifestEntry = entries['manifiesto_archivos.json'];
+    if (assetsManifestEntry) {
+      try {
+        const assetsManifest = JSON.parse(strFromU8(assetsManifestEntry)) as {
+          included?: Array<{ path: string; sha256?: string | null }>;
+          missing?: Array<{ source?: string; recordId?: string; fileName?: string; reason?: string }>;
+        };
+        const included = assetsManifest.included ?? [];
+        assetsIncluded = included.length;
+        for (const asset of included) {
+          const assetBytes = entries[asset.path];
+          if (!assetBytes) {
+            errors.push('Falta el archivo binario ' + asset.path + '.');
+            continue;
+          }
+          if (asset.sha256) {
+            const actualHash = await computeBytesSha256(assetBytes);
+            if (actualHash && actualHash !== asset.sha256) checksumMismatches.push(asset.path);
+          }
+        }
+        for (const item of assetsManifest.missing ?? []) {
+          missingAssets.push((item.fileName || item.recordId || 'Archivo') + ': ' + (item.reason || 'No incluido'));
+        }
+      } catch {
+        errors.push('El manifiesto de archivos está dañado o no tiene un formato válido.');
+      }
     }
   } catch {
     errors.push('El archivo no es un ZIP válido o está dañado.');
@@ -1928,6 +2060,7 @@ export async function inspectBackupZip(file: File): Promise<BackupVerificationRe
 
   return {
     valid: errors.length === 0 && checksumMismatches.length === 0,
+    assetsComplete: missingAssets.length === 0,
     fileName: file.name,
     fileSizeBytes: file.size,
     zipSha256,
@@ -1936,6 +2069,8 @@ export async function inspectBackupZip(file: File): Promise<BackupVerificationRe
     exportedBy,
     totalRecords,
     counts,
+    assetsIncluded,
+    missingAssets,
     checksumMismatches,
     errors,
   };
