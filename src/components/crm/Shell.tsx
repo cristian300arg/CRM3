@@ -1,13 +1,19 @@
-import { useState, useEffect, useMemo, useRef, type ReactNode } from 'react';
+import { useState, useEffect, useMemo, useRef, type FormEvent, type ReactNode } from 'react';
 import {
   BarChart3,
   Bell,
+  BellRing,
+  Building2,
   CalendarDays,
   Camera,
+  Check,
+  CheckCheck,
   CheckSquare,
   ChevronDown,
   ChevronRight,
+  FolderOpen,
   Home,
+  LoaderCircle,
   LogOut,
   Mail,
   Menu,
@@ -15,20 +21,30 @@ import {
   Moon,
   PanelLeftClose,
   PanelLeftOpen,
+  Plus,
   Search,
   Settings2,
   Sun,
   Tag,
   UserCog,
   UsersRound,
+  Volume2,
+  VolumeX,
   X,
+  Zap,
 } from 'lucide-react';
+import { toast } from 'sonner';
 import { signOutCrm } from '../../lib/firebase';
 import { useCrm } from '../../lib/crm/CrmContext';
-import { dateLabel } from '../../lib/crm/model';
+import { createOrganization } from '../../lib/crm/db';
+import {
+  dateLabel,
+  organizationPlanLabels,
+  type OrganizationPlan,
+} from '../../lib/crm/model';
 import { useTheme } from '../../lib/theme';
 import { BeliraLogo } from './BrandIcons';
-import { Button } from './Common';
+import { Button, Modal } from './Common';
 import { FloatingInboxBubble } from './FloatingInboxBubble';
 import { ProfilePhotoModal, UserAvatar } from './ProfilePhotoModal';
 
@@ -110,6 +126,20 @@ const navItems: NavItem[] = [
     matchPaths: ['/calendario'],
   },
   {
+    id: 'documentos',
+    path: '/documentos',
+    name: 'Documentos',
+    icon: FolderOpen,
+    matchPaths: ['/documentos'],
+  },
+  {
+    id: 'automatizaciones',
+    path: '/automatizaciones',
+    name: 'Automatizaciones',
+    icon: Zap,
+    matchPaths: ['/automatizaciones'],
+  },
+  {
     id: 'reportes',
     path: '/reportes',
     name: 'Reportes',
@@ -134,6 +164,7 @@ export function CrmShell({ children }: { children: ReactNode }) {
   const { theme, toggleTheme } = useTheme();
   const {
     access,
+    switchOrganization,
     data,
     path,
     navigate,
@@ -144,6 +175,12 @@ export function CrmShell({ children }: { children: ReactNode }) {
     unreadCounts,
     liveFeedItems,
     openBubbleItem,
+    markAllFeedRead,
+    notificationPrefs,
+    updateNotificationPrefs,
+    desktopPermission,
+    requestDesktopPermission,
+    activeAutomationAlertsCount,
   } = useCrm();
   const [collapsed, setCollapsed] = useState(false);
   const [mobile, setMobile] = useState(false);
@@ -154,10 +191,18 @@ export function CrmShell({ children }: { children: ReactNode }) {
   const [photoModalOpen, setPhotoModalOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [expandedGroup, setExpandedGroup] = useState<string | null>(null);
+  const [orgMenuOpen, setOrgMenuOpen] = useState(false);
+  const [switchingOrgId, setSwitchingOrgId] = useState<string | null>(null);
+  const [newOrgModalOpen, setNewOrgModalOpen] = useState(false);
+  const [newOrgName, setNewOrgName] = useState('');
+  const [newOrgSector, setNewOrgSector] = useState('');
+  const [newOrgPlan, setNewOrgPlan] = useState<OrganizationPlan>('pro');
+  const [creatingOrg, setCreatingOrg] = useState(false);
 
   const searchBoxRef = useRef<HTMLDivElement>(null);
   const notificationsRef = useRef<HTMLDivElement>(null);
   const profileMenuRef = useRef<HTMLDivElement>(null);
+  const orgSwitcherRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const timer = setTimeout(() => setTerm(search.trim().toLowerCase()), 200);
@@ -170,6 +215,7 @@ export function CrmShell({ children }: { children: ReactNode }) {
     setSearchOpen(false);
     setNotifications(false);
     setProfileMenu(false);
+    setOrgMenuOpen(false);
   }, [path]);
 
   useEffect(() => {
@@ -185,12 +231,16 @@ export function CrmShell({ children }: { children: ReactNode }) {
       if (profileMenuRef.current && !profileMenuRef.current.contains(target)) {
         setProfileMenu(false);
       }
+      if (orgSwitcherRef.current && !orgSwitcherRef.current.contains(target)) {
+        setOrgMenuOpen(false);
+      }
     };
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         setSearchOpen(false);
         setNotifications(false);
         setProfileMenu(false);
+        setOrgMenuOpen(false);
       }
     };
     document.addEventListener('mousedown', onPointerDown);
@@ -200,6 +250,44 @@ export function CrmShell({ children }: { children: ReactNode }) {
       document.removeEventListener('keydown', onKeyDown);
     };
   }, []);
+
+  async function handleSelectOrg(orgId: string) {
+    setOrgMenuOpen(false);
+    if (orgId === access.organizationId) return;
+    setSwitchingOrgId(orgId);
+    try {
+      await switchOrganization(orgId);
+      const target = access.organizations.find((o) => o.id === orgId);
+      toast.success(`Espacio cambiado a ${target?.name || orgId}.`);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'No se pudo cambiar de espacio.');
+    } finally {
+      setSwitchingOrgId(null);
+    }
+  }
+
+  async function handleCreateQuickOrg(e: FormEvent) {
+    e.preventDefault();
+    if (!newOrgName.trim()) return;
+    setCreatingOrg(true);
+    try {
+      const createdId = await createOrganization(access, {
+        name: newOrgName.trim(),
+        sector: newOrgSector.trim(),
+        plan: newOrgPlan,
+      });
+      await switchOrganization(createdId);
+      setNewOrgName('');
+      setNewOrgSector('');
+      setNewOrgPlan('pro');
+      setNewOrgModalOpen(false);
+      toast.success('Nuevo espacio de trabajo creado y activado.');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'No se pudo crear el espacio.');
+    } finally {
+      setCreatingOrg(false);
+    }
+  }
 
   const displayUserName = authorName(access.uid);
   const roleLabel = access.isOwner
@@ -253,6 +341,20 @@ export function CrmShell({ children }: { children: ReactNode }) {
       .slice(0, 5);
   }, [data.contacts, term]);
 
+  const matchingDocuments = useMemo(() => {
+    if (term.length < 2) return [];
+    return data.documents
+      .filter(
+        (d) =>
+          !d.archived &&
+          ((d.title ?? '').toLowerCase().includes(term) ||
+            (d.file_name ?? '').toLowerCase().includes(term) ||
+            (d.category ?? '').toLowerCase().includes(term) ||
+            (d.project_name ?? '').toLowerCase().includes(term)),
+      )
+      .slice(0, 5);
+  }, [data.documents, term]);
+
   const dueReminders = useMemo(() => {
     const nowIso = new Date().toISOString();
     return data.tasks.filter((t) => {
@@ -263,11 +365,20 @@ export function CrmShell({ children }: { children: ReactNode }) {
   }, [data.tasks]);
 
   const hasResults =
-    matchingBrands.length > 0 || matchingInvestors.length > 0 || matchingContacts.length > 0;
+    matchingBrands.length > 0 ||
+    matchingInvestors.length > 0 ||
+    matchingContacts.length > 0 ||
+    matchingDocuments.length > 0;
+
+  const activeAutomationAlerts = useMemo(
+    () => data.automation_alerts.filter((a) => a.status === 'active'),
+    [data.automation_alerts],
+  );
 
   const conversationsUnread =
     unreadCounts.email + unreadCounts.whatsapp + unreadCounts.instagram;
-  const totalNotifications = dueReminders.length + unreadCounts.total;
+  const totalNotifications =
+    dueReminders.length + unreadCounts.total + activeAutomationAlertsCount;
 
   function isItemActive(item: NavItem): boolean {
     if (path === item.path) return true;
@@ -316,7 +427,7 @@ export function CrmShell({ children }: { children: ReactNode }) {
         </svg>
 
         {/* Brand Lockup */}
-        <div className="relative px-5 pt-7 pb-5 flex items-center justify-center">
+        <div className="relative px-5 pt-6 pb-3 flex items-center justify-center">
           <button
             type="button"
             onClick={() => navigate('/dashboard')}
@@ -325,6 +436,111 @@ export function CrmShell({ children }: { children: ReactNode }) {
           >
             <BeliraLogo variant={collapsed ? 'mark' : 'vertical'} />
           </button>
+        </div>
+
+        {/* Multi-Tenant Workspace Switcher */}
+        <div ref={orgSwitcherRef} className="relative px-3.5 pb-2">
+          <button
+            type="button"
+            onClick={() => setOrgMenuOpen((v) => !v)}
+            disabled={Boolean(switchingOrgId)}
+            title={`${access.organizationName} · ${organizationPlanLabels[access.organizationPlan]}`}
+            aria-label="Cambiar espacio de trabajo"
+            className={`w-full rounded-xl border border-border/80 bg-card/70 hover:border-primary/50 hover:bg-card transition-colors flex items-center gap-2.5 ${
+              collapsed ? 'justify-center p-2' : 'px-2.5 py-2 text-left'
+            }`}
+          >
+            <div className="size-7 rounded-lg bg-primary/15 text-primary flex items-center justify-center shrink-0">
+              {switchingOrgId ? (
+                <LoaderCircle size={14} className="animate-spin" />
+              ) : (
+                <Building2 size={14} />
+              )}
+            </div>
+            {!collapsed && (
+              <>
+                <div className="min-w-0 flex-1">
+                  <p className="text-xs font-semibold text-sidebar-foreground truncate">
+                    {access.organizationName}
+                  </p>
+                  <p className="text-[10.5px] text-sidebar-muted truncate">
+                    Plan {organizationPlanLabels[access.organizationPlan]}
+                    {access.organizations.length > 1
+                      ? ` · ${access.organizations.length} espacios`
+                      : ''}
+                  </p>
+                </div>
+                <ChevronDown
+                  size={14}
+                  className={`text-sidebar-muted shrink-0 transition-transform ${
+                    orgMenuOpen ? 'rotate-180' : ''
+                  }`}
+                />
+              </>
+            )}
+          </button>
+
+          {orgMenuOpen && (
+            <div
+              className={`panel absolute z-50 p-2 shadow-2xl space-y-1 ${
+                collapsed ? 'left-14 top-0 w-64' : 'left-3.5 right-3.5 top-full mt-1'
+              }`}
+            >
+              <p className="px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+                Espacios de trabajo
+              </p>
+              <div className="max-h-52 overflow-y-auto space-y-0.5">
+                {access.organizations.map((org) => {
+                  const isCurrent = org.id === access.organizationId;
+                  return (
+                    <button
+                      key={org.id}
+                      type="button"
+                      onClick={() => void handleSelectOrg(org.id)}
+                      className={`w-full text-left px-2.5 py-2 rounded-lg text-xs flex items-center justify-between gap-2 transition-colors ${
+                        isCurrent
+                          ? 'bg-primary/15 text-primary font-semibold'
+                          : 'text-foreground hover:bg-secondary/70'
+                      }`}
+                    >
+                      <div className="min-w-0">
+                        <p className="truncate">{org.name}</p>
+                        <p className="text-[10.5px] text-muted-foreground truncate">
+                          {organizationPlanLabels[org.plan]} ·{' '}
+                          {org.id === 'org_300_argentina' ? 'Principal' : org.slug}
+                        </p>
+                      </div>
+                      {isCurrent && <Check size={14} className="shrink-0 text-primary" />}
+                    </button>
+                  );
+                })}
+              </div>
+              <div className="pt-1 border-t border-border">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOrgMenuOpen(false);
+                    setNewOrgModalOpen(true);
+                  }}
+                  className="w-full text-left px-2.5 py-2 rounded-lg text-xs font-semibold text-primary hover:bg-primary/10 flex items-center gap-2 transition-colors"
+                >
+                  <Plus size={14} />
+                  Crear nuevo espacio
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOrgMenuOpen(false);
+                    navigate('/configuracion');
+                  }}
+                  className="w-full text-left px-2.5 py-1.5 rounded-lg text-[11px] text-muted-foreground hover:text-foreground hover:bg-secondary/70 flex items-center gap-2 transition-colors"
+                >
+                  <Settings2 size={13} />
+                  Administrar espacios y migración
+                </button>
+              </div>
+            </div>
+          )}
         </div>
 
         {/* 9 Primary Navigation Items */}
@@ -343,7 +559,9 @@ export function CrmShell({ children }: { children: ReactNode }) {
                     ? unreadCounts.email
                     : item.id === 'calendario'
                       ? unreadCounts.calendar
-                      : 0;
+                      : item.id === 'automatizaciones'
+                        ? activeAutomationAlertsCount
+                        : 0;
 
               return (
                 <div key={item.id}>
@@ -621,6 +839,25 @@ export function CrmShell({ children }: { children: ReactNode }) {
                           </button>
                         );
                       })}
+
+                      {matchingDocuments.map((d) => (
+                        <button
+                          key={d.id}
+                          type="button"
+                          onClick={() => navigate(`/documentos?doc=${encodeURIComponent(d.id)}`)}
+                          className="w-full text-left px-3 py-2.5 hover:bg-secondary/70 rounded-lg flex items-center justify-between gap-2"
+                        >
+                          <div className="min-w-0">
+                            <p className="text-sm font-semibold text-foreground truncate">
+                              {d.title || d.file_name}
+                            </p>
+                            <p className="text-xs text-muted-foreground truncate">
+                              Documento · {d.category || 'Archivo'} · {d.file_name}
+                            </p>
+                          </div>
+                          <ChevronRight size={15} className="text-muted-foreground shrink-0" />
+                        </button>
+                      ))}
                     </div>
                   )}
                 </div>
@@ -686,7 +923,76 @@ export function CrmShell({ children }: { children: ReactNode }) {
               </button>
 
               {notifications && (
-                <div className="panel absolute right-0 top-12 w-80 z-40 p-3.5 shadow-2xl space-y-3">
+                <div className="panel absolute right-0 top-12 w-80 sm:w-96 z-40 p-3.5 shadow-2xl space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-1.5 pb-2.5 border-b">
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void updateNotificationPrefs({
+                            soundEnabled: !notificationPrefs.soundEnabled,
+                          })
+                        }
+                        title={
+                          notificationPrefs.soundEnabled
+                            ? 'Silenciar sonido de alertas'
+                            : 'Activar sonido de alertas'
+                        }
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded-md border bg-secondary/50 hover:bg-secondary text-[11px] font-medium text-foreground transition-colors"
+                      >
+                        {notificationPrefs.soundEnabled ? (
+                          <Volume2 size={12} className="text-primary" />
+                        ) : (
+                          <VolumeX size={12} className="text-muted-foreground" />
+                        )}
+                        {notificationPrefs.soundEnabled ? 'Sonido' : 'Silencio'}
+                      </button>
+
+                      {desktopPermission === 'granted' ? (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void updateNotificationPrefs({
+                              desktopEnabled: !notificationPrefs.desktopEnabled,
+                            })
+                          }
+                          className="inline-flex items-center gap-1 px-2 py-1 rounded-md border bg-secondary/50 hover:bg-secondary text-[11px] font-medium text-foreground transition-colors"
+                          title="Activar o pausar notificaciones push del navegador"
+                        >
+                          <BellRing
+                            size={12}
+                            className={
+                              notificationPrefs.desktopEnabled
+                                ? 'text-primary'
+                                : 'text-muted-foreground'
+                            }
+                          />
+                          {notificationPrefs.desktopEnabled ? 'Push activo' : 'Push pausado'}
+                        </button>
+                      ) : desktopPermission === 'default' ? (
+                        <button
+                          type="button"
+                          onClick={() => void requestDesktopPermission()}
+                          className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-primary/40 bg-primary/10 hover:bg-primary/20 text-[11px] font-semibold text-primary transition-colors"
+                        >
+                          <BellRing size={12} />
+                          Activar push
+                        </button>
+                      ) : null}
+                    </div>
+
+                    {unreadCounts.total > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => markAllFeedRead('all')}
+                        className="inline-flex items-center gap-1 text-[11px] font-semibold text-primary hover:underline"
+                      >
+                        <CheckCheck size={12} />
+                        Marcar todo leído
+                      </button>
+                    )}
+                  </div>
+
                   <div>
                     <div className="flex items-center justify-between pb-2 mb-2 border-b">
                       <span className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
@@ -761,6 +1067,48 @@ export function CrmShell({ children }: { children: ReactNode }) {
                             <p className="text-xs font-semibold text-foreground">{t.title}</p>
                             <p className="text-[11px] text-muted-foreground">
                               {dateLabel(t.remind_at || t.due_at, true)} · {t.priority}
+                            </p>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  <div>
+                    <div className="flex items-center justify-between pb-2 mb-2 border-b">
+                      <span className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
+                        Automatizaciones ({activeAutomationAlerts.length})
+                      </span>
+                      <button
+                        type="button"
+                        className="text-xs text-primary font-semibold hover:underline"
+                        onClick={() => {
+                          setNotifications(false);
+                          navigate('/automatizaciones');
+                        }}
+                      >
+                        Ver todas
+                      </button>
+                    </div>
+                    {activeAutomationAlerts.length === 0 ? (
+                      <p className="text-xs text-muted-foreground py-2 text-center">
+                        Sin alertas automáticas pendientes.
+                      </p>
+                    ) : (
+                      <div className="divide-y max-h-40 overflow-y-auto">
+                        {activeAutomationAlerts.slice(0, 5).map((a) => (
+                          <button
+                            key={a.id}
+                            type="button"
+                            onClick={() => {
+                              setNotifications(false);
+                              navigate('/automatizaciones');
+                            }}
+                            className="w-full text-left py-2 hover:bg-secondary/70 px-2 rounded-lg"
+                          >
+                            <p className="text-xs font-semibold text-foreground truncate">{a.title}</p>
+                            <p className="text-[11px] text-muted-foreground truncate">
+                              {a.rule_name} · {dateLabel(a.triggered_at, true)}
                             </p>
                           </button>
                         ))}
@@ -877,6 +1225,65 @@ export function CrmShell({ children }: { children: ReactNode }) {
 
       <FloatingInboxBubble />
       <ProfilePhotoModal open={photoModalOpen} onClose={() => setPhotoModalOpen(false)} />
+      <Modal
+        open={newOrgModalOpen}
+        onClose={() => !creatingOrg && setNewOrgModalOpen(false)}
+        title="Crear nuevo espacio de trabajo"
+        description="Cada espacio tiene sus propias marcas, leads, conversaciones, pipeline, documentos y usuarios totalmente aislados."
+      >
+        <form onSubmit={handleCreateQuickOrg} className="space-y-4">
+          <div>
+            <label className="field-label" htmlFor="quick-org-name">
+              Nombre de la empresa o espacio *
+            </label>
+            <input
+              id="quick-org-name"
+              className="field"
+              required
+              value={newOrgName}
+              onChange={(e) => setNewOrgName(e.target.value)}
+              placeholder="Ej: Consultora Norte Franquicias"
+            />
+          </div>
+          <div className="grid sm:grid-cols-2 gap-3">
+            <div>
+              <label className="field-label" htmlFor="quick-org-sector">
+                Rubro / Industria
+              </label>
+              <input
+                id="quick-org-sector"
+                className="field"
+                value={newOrgSector}
+                onChange={(e) => setNewOrgSector(e.target.value)}
+                placeholder="Ej: Gastronomía, Retail, Salud"
+              />
+            </div>
+            <div>
+              <label className="field-label" htmlFor="quick-org-plan">
+                Plan SaaS
+              </label>
+              <select
+                id="quick-org-plan"
+                className="field"
+                value={newOrgPlan}
+                onChange={(e) => setNewOrgPlan(e.target.value as OrganizationPlan)}
+              >
+                <option value="starter">Starter (hasta 5 usuarios)</option>
+                <option value="pro">Pro (hasta 25 usuarios)</option>
+                <option value="enterprise">Enterprise (hasta 250 usuarios)</option>
+              </select>
+            </div>
+          </div>
+          <Button type="submit" className="w-full" disabled={creatingOrg}>
+            {creatingOrg ? (
+              <LoaderCircle size={16} className="animate-spin" />
+            ) : (
+              <Plus size={16} />
+            )}
+            Crear y entrar al espacio
+          </Button>
+        </form>
+      </Modal>
     </>
   );
 }

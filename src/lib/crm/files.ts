@@ -1770,30 +1770,205 @@ export async function exportTemplate(fields: Field[], name: string, format: 'csv
   );
 }
 
-export async function buildBackupZip(collections: Record<string, unknown[]>) {
-  const { zipSync, strToU8 } = await import('fflate');
-  const files: Record<string, Uint8Array> = {
-    'respaldo.json': strToU8(
-      JSON.stringify(
-        {
-          app: 'CRM 300 ARGENTINA',
-          exported_at: new Date().toISOString(),
-          counts: Object.fromEntries(
-            Object.entries(collections).map(([k, v]) => [k, v.length]),
-          ),
-        },
-        null,
-        2,
-      ),
-    ),
-  };
-  for (const [name, list] of Object.entries(collections)) {
-    files[`datos/${name}.json`] = strToU8(JSON.stringify(list, null, 2));
+export interface BackupZipResult {
+  fileName: string;
+  sizeBytes: number;
+  checksumSha256: string;
+  totalRecords: number;
+  collectionsIncluded: string[];
+  counts: Record<string, number>;
+}
+
+export async function computeBytesSha256(bytes: Uint8Array): Promise<string> {
+  try {
+    if (typeof crypto !== 'undefined' && crypto.subtle) {
+      const digest = await crypto.subtle.digest('SHA-256', bytes.buffer as ArrayBuffer);
+      return Array.from(new Uint8Array(digest))
+        .map((b) => b.toString(16).padStart(2, '0'))
+        .join('');
+    }
+  } catch {
+    // ignore subtle failure
   }
+  return '';
+}
+
+export async function buildBackupZip(
+  collections: Record<string, unknown[]>,
+  options?: {
+    exportedBy?: string;
+    triggerMode?: 'manual' | 'scheduled';
+    organizationId?: string;
+    organizationName?: string;
+  },
+): Promise<BackupZipResult> {
+  const { zipSync, strToU8 } = await import('fflate');
+  const counts = Object.fromEntries(Object.entries(collections).map(([k, v]) => [k, v.length]));
+  const collectionsIncluded = Object.keys(collections);
+  const totalRecords = Object.values(counts).reduce((acc, n) => acc + n, 0);
+
+  const dataFiles: Record<string, Uint8Array> = {};
+  const collectionChecksums: Record<string, string> = {};
+  for (const [name, list] of Object.entries(collections)) {
+    const bytes = strToU8(JSON.stringify(list, null, 2));
+    dataFiles[`datos/${name}.json`] = bytes;
+    const hash = await computeBytesSha256(bytes);
+    if (hash) collectionChecksums[name] = hash;
+  }
+
+  const manifest = {
+    app: 'BELIRA',
+    schema_version: 'etapa-7',
+    organization_id: options?.organizationId || null,
+    organization_name: options?.organizationName || null,
+    exported_at: new Date().toISOString(),
+    exported_by: options?.exportedBy || null,
+    trigger_mode: options?.triggerMode || 'manual',
+    total_records: totalRecords,
+    counts,
+    collection_checksums: collectionChecksums,
+  };
+
+  const files: Record<string, Uint8Array> = {
+    'respaldo.json': strToU8(JSON.stringify(manifest, null, 2)),
+    ...dataFiles,
+  };
   const zipped = zipSync(files, { level: 6 });
+  const zipBytes = new Uint8Array(zipped);
+  const checksumSha256 = await computeBytesSha256(zipBytes);
+  const fileName = `respaldo-belira-${new Date().toISOString().slice(0, 10)}.zip`;
+  download(fileName, zipBytes, 'application/zip');
+
+  return {
+    fileName,
+    sizeBytes: zipBytes.byteLength,
+    checksumSha256,
+    totalRecords,
+    collectionsIncluded,
+    counts,
+  };
+}
+
+export interface BackupVerificationReport {
+  valid: boolean;
+  fileName: string;
+  fileSizeBytes: number;
+  zipSha256: string;
+  app: string | null;
+  exportedAt: string | null;
+  exportedBy: string | null;
+  totalRecords: number;
+  counts: Record<string, number>;
+  checksumMismatches: string[];
+  errors: string[];
+}
+
+export async function inspectBackupZip(file: File): Promise<BackupVerificationReport> {
+  const { unzipSync, strFromU8 } = await import('fflate');
+  const buf = await file.arrayBuffer();
+  const zipBytes = new Uint8Array(buf);
+  const zipSha256 = await computeBytesSha256(zipBytes);
+
+  const errors: string[] = [];
+  const checksumMismatches: string[] = [];
+  let counts: Record<string, number> = {};
+  let totalRecords = 0;
+  let app: string | null = null;
+  let exportedAt: string | null = null;
+  let exportedBy: string | null = null;
+
+  try {
+    const entries = unzipSync(zipBytes);
+    const manifestEntry = entries['respaldo.json'];
+    let manifestChecksums: Record<string, string> = {};
+
+    if (!manifestEntry) {
+      errors.push('Falta el archivo respaldo.json en la raíz del ZIP.');
+    } else {
+      const manifest = JSON.parse(strFromU8(manifestEntry)) as {
+        app?: string;
+        exported_at?: string;
+        exported_by?: string | null;
+        collection_checksums?: Record<string, string>;
+      };
+      app = manifest.app ?? null;
+      exportedAt = manifest.exported_at ?? null;
+      exportedBy = manifest.exported_by ?? null;
+      manifestChecksums = manifest.collection_checksums ?? {};
+    }
+
+    for (const [entryPath, rawBytes] of Object.entries(entries)) {
+      if (!entryPath.startsWith('datos/') || !entryPath.endsWith('.json')) continue;
+      const colName = entryPath.slice('datos/'.length, -'.json'.length);
+      try {
+        const parsed = JSON.parse(strFromU8(rawBytes));
+        if (!Array.isArray(parsed)) {
+          errors.push(`La colección ${colName} no contiene un listado válido.`);
+          continue;
+        }
+        counts[colName] = parsed.length;
+        totalRecords += parsed.length;
+        if (manifestChecksums[colName]) {
+          const actualHash = await computeBytesSha256(rawBytes);
+          if (actualHash && actualHash !== manifestChecksums[colName]) {
+            checksumMismatches.push(colName);
+          }
+        }
+      } catch {
+        errors.push(`No se pudo leer el JSON de ${colName}.`);
+      }
+    }
+
+    if (Object.keys(counts).length === 0) {
+      errors.push('El archivo ZIP no contiene colecciones bajo datos/*.json.');
+    }
+  } catch {
+    errors.push('El archivo no es un ZIP válido o está dañado.');
+  }
+
+  return {
+    valid: errors.length === 0 && checksumMismatches.length === 0,
+    fileName: file.name,
+    fileSizeBytes: file.size,
+    zipSha256,
+    app,
+    exportedAt,
+    exportedBy,
+    totalRecords,
+    counts,
+    checksumMismatches,
+    errors,
+  };
+}
+
+export async function exportAuditSheet(
+  headers: string[],
+  rows: unknown[][],
+  fileBaseName: string,
+  format: 'csv' | 'xlsx',
+) {
+  const safeRows = rows.map((row) => row.map((cell) => safeCell(cell)));
+  if (format === 'csv') {
+    download(
+      `${fileBaseName}.csv`,
+      '\uFEFF' + Papa.unparse({ fields: headers, data: safeRows }),
+      'text/csv;charset=utf-8',
+    );
+    return;
+  }
+  const { default: ExcelJS } = await import('exceljs');
+  const book = new ExcelJS.Workbook();
+  const sheet = book.addWorksheet('Auditoria');
+  sheet.addRow(headers);
+  sheet.addRows(safeRows);
+  sheet.getRow(1).font = { bold: true };
+  sheet.columns.forEach((c) => {
+    c.width = 24;
+  });
+  const data = await book.xlsx.writeBuffer();
   download(
-    `respaldo-crm-300-${new Date().toISOString().slice(0, 10)}.zip`,
-    new Uint8Array(zipped),
-    'application/zip',
+    `${fileBaseName}.xlsx`,
+    new Uint8Array(data),
+    'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
   );
 }

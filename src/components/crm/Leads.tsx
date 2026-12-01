@@ -236,7 +236,7 @@ export function Leads() {
         description="Vistas de lista inteligentes, semáforo de próxima actividad, capital disponible y negocios vinculados."
         actions={
           <>
-            {data.investors.length > 0 && (
+            {access.isAdmin && data.investors.length > 0 && (
               <Button variant="outline" onClick={() => setClearOpen(true)}>
                 <Trash2 size={16} />
                 Vaciar leads

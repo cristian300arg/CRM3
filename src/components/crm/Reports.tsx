@@ -17,13 +17,13 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { useCrm } from '../../lib/crm/CrmContext';
-import { buildBackupZip, exportSheet } from '../../lib/crm/files';
-import { brandFields, investorFields, money } from '../../lib/crm/model';
+import { exportSheet } from '../../lib/crm/files';
+import { brandFields, dateLabel, investorFields, money } from '../../lib/crm/model';
 import { EmailChannelIcon, InstagramBrandIcon, WhatsAppBrandIcon } from './BrandIcons';
 import { Button, PageTitle, WorkspaceTabs } from './Common';
 
 export function Reports() {
-  const { data, path, navigate, access } = useCrm();
+  const { data, path, navigate, access, runFullBackupExport, backupBusy, backupSchedule } = useCrm();
   const [exportFormat, setExportFormat] = useState<'xlsx' | 'csv'>('xlsx');
   const [busyKey, setBusyKey] = useState<string | null>(null);
 
@@ -160,29 +160,22 @@ export function Reports() {
   async function handleFullBackup() {
     setBusyKey('backup');
     try {
-      await buildBackupZip({
-        brands: data.brands,
-        investors: data.investors,
-        contacts: data.contacts,
-        opportunities: data.opportunities,
-        calls: data.calls,
-        conversations: data.conversations,
-        messages: data.messages,
-        message_attachments: data.message_attachments,
-        notes: data.notes,
-        tasks: data.tasks,
-        meetings: data.meetings,
-        brand_investors: data.brand_investors,
-        stages: data.stages,
-        audit_logs: data.audit_logs,
+      const res = await runFullBackupExport({
+        includeAttachments: true,
+        includeDocuments: true,
+        triggerMode: 'manual',
       });
-      toast.success('Backup completo ZIP descargado.');
+      if (res) {
+        toast.success(`Backup completo ZIP descargado (${res.totalRecords} registros).`);
+      }
     } catch {
       toast.error('No se pudo generar el backup ZIP.');
     } finally {
       setBusyKey(null);
     }
   }
+
+  const latestBackup = data.backup_runs[0];
 
   return (
     <>
@@ -205,8 +198,8 @@ export function Reports() {
               <TrendingUp size={15} />
               Dashboard comercial
             </Button>
-            <Button onClick={handleFullBackup} disabled={busyKey !== null}>
-              {busyKey === 'backup' ? (
+            <Button onClick={handleFullBackup} disabled={busyKey !== null || backupBusy}>
+              {busyKey === 'backup' || backupBusy ? (
                 <LoaderCircle size={15} className="animate-spin" />
               ) : (
                 <HardDrive size={15} />
@@ -406,6 +399,10 @@ export function Reports() {
             <p className="text-xs text-muted-foreground mt-0.5">
               Exportá tus bases reales en {exportFormat.toUpperCase()} o consultá el registro de
               cambios del equipo ({access.email}).
+              {latestBackup
+                ? ` · Último respaldo: ${dateLabel(latestBackup.occurred_at || latestBackup.created_at, true)}`
+                : ''}
+              {backupSchedule?.enabled ? ' · Respaldo programado activo' : ''}
             </p>
           </div>
           <Button variant="outline" size="sm" onClick={() => navigate('/actividad')}>
@@ -474,15 +471,17 @@ export function Reports() {
 
           <button
             type="button"
-            disabled={busyKey !== null}
+            disabled={busyKey !== null || backupBusy}
             onClick={handleFullBackup}
             className="panel-brand p-4 text-left hover:border-primary/60 transition-colors flex items-center justify-between gap-3"
           >
             <div>
               <p className="text-sm font-semibold text-foreground">Respaldo Total ZIP</p>
-              <p className="text-xs text-muted-foreground mt-0.5">Todas las colecciones</p>
+              <p className="text-xs text-muted-foreground mt-0.5">
+                Todas las colecciones + SHA-256
+              </p>
             </div>
-            {busyKey === 'backup' ? (
+            {busyKey === 'backup' || backupBusy ? (
               <LoaderCircle size={18} className="animate-spin text-primary shrink-0" />
             ) : (
               <HardDrive size={18} className="text-primary shrink-0" />

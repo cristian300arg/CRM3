@@ -25,6 +25,10 @@ import {
   getDocFromServer,
   type Firestore,
 } from 'firebase/firestore';
+import {
+  getStorage,
+  type FirebaseStorage,
+} from 'firebase/storage';
 import firebaseConfig from '../../firebase-applet-config.json';
 
 const app = getApps().length ? getApp() : initializeApp(firebaseConfig);
@@ -44,6 +48,13 @@ function createFirestoreDb(): Firestore {
 
 export const db = createFirestoreDb();
 export const auth = getAuth(app);
+export const storage: FirebaseStorage | null = (() => {
+  try {
+    return getStorage(app);
+  } catch {
+    return null;
+  }
+})();
 
 export async function ensureFirestoreOnline(): Promise<void> {
   await enableNetwork(db).catch(() => undefined);

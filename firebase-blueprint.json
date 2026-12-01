@@ -1,5 +1,47 @@
 {
   "entities": {
+    "Organization": {
+      "title": "Organization",
+      "description": "Isolated SaaS tenant workspace with plan, seat limit, and active member directory.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "slug": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "sector": { "type": "string", "maxLength": 120 },
+        "plan": { "type": "string", "enum": ["starter", "pro", "enterprise"] },
+        "status": { "type": "string", "enum": ["active", "suspended"] },
+        "timezone": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "owner_uid": { "type": "string", "maxLength": 128 },
+        "owner_email": { "type": "string", "format": "email", "maxLength": 200 },
+        "max_users": { "type": "number" },
+        "member_emails": { "type": "array" },
+        "created_by": { "type": "string", "maxLength": 128 },
+        "updated_by": { "type": "string", "maxLength": 128 },
+        "created_at": { "type": "string", "format": "date-time" },
+        "updated_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "slug", "plan", "status", "timezone", "owner_uid", "owner_email", "max_users", "member_emails", "created_by", "updated_by", "created_at", "updated_at"]
+    },
+    "Membership": {
+      "title": "Membership",
+      "description": "User membership and role within a specific CRM organization.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "organization_id": { "type": "string", "maxLength": 128 },
+        "email": { "type": "string", "format": "email", "maxLength": 200 },
+        "uid": { "type": "string", "maxLength": 128 },
+        "display_name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "role": { "type": "string", "enum": ["owner", "admin", "invitado"] },
+        "active": { "type": "boolean" },
+        "invited_by": { "type": "string", "maxLength": 128 },
+        "member_emails": { "type": "array" },
+        "created_at": { "type": "string", "format": "date-time" },
+        "updated_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "organization_id", "email", "display_name", "role", "active", "invited_by", "member_emails", "created_at", "updated_at"]
+    },
     "AuthorizedUser": {
       "title": "AuthorizedUser",
       "description": "Authorized CRM user identity allowlist with role and active flag.",
@@ -22,6 +64,7 @@
       "type": "object",
       "properties": {
         "uid": { "type": "string", "maxLength": 128 },
+        "organization_id": { "type": "string", "maxLength": 128 },
         "email": { "type": "string", "format": "email", "maxLength": 200 },
         "display_name": { "type": "string", "minLength": 1, "maxLength": 120 },
         "role": { "type": "string", "enum": ["admin", "invitado"] },
@@ -29,6 +72,7 @@
         "whatsapp_number": { "type": "string", "maxLength": 40 },
         "instagram_handle": { "type": "string", "maxLength": 100 },
         "avatar_url": { "type": "string", "maxLength": 200000 },
+        "notification_prefs": { "type": "object" },
         "member_emails": { "type": "array" },
         "created_at": { "type": "string", "format": "date-time" },
         "updated_at": { "type": "string", "format": "date-time" }
@@ -41,6 +85,7 @@
       "type": "object",
       "properties": {
         "id": { "type": "string", "maxLength": 128 },
+        "organization_id": { "type": "string", "maxLength": 128 },
         "kind": { "type": "string", "enum": ["brand", "investor", "opportunity"] },
         "name": { "type": "string", "minLength": 1, "maxLength": 120 },
         "position": { "type": "number" },
@@ -57,6 +102,7 @@
       "type": "object",
       "properties": {
         "id": { "type": "string", "maxLength": 128 },
+        "organization_id": { "type": "string", "maxLength": 128 },
         "name": { "type": "string", "minLength": 1, "maxLength": 200 },
         "sector": { "type": "string", "maxLength": 120 },
         "province": { "type": "string", "maxLength": 120 },
@@ -80,6 +126,7 @@
       "type": "object",
       "properties": {
         "id": { "type": "string", "maxLength": 128 },
+        "organization_id": { "type": "string", "maxLength": 128 },
         "name": { "type": "string", "minLength": 1, "maxLength": 200 },
         "city": { "type": "string", "maxLength": 120 },
         "province": { "type": "string", "maxLength": 120 },
@@ -101,6 +148,7 @@
       "type": "object",
       "properties": {
         "id": { "type": "string", "maxLength": 128 },
+        "organization_id": { "type": "string", "maxLength": 128 },
         "brand_id": { "type": "string", "maxLength": 128 },
         "investor_id": { "type": "string", "maxLength": 128 },
         "member_emails": { "type": "array" },
@@ -116,6 +164,7 @@
       "type": "object",
       "properties": {
         "id": { "type": "string", "maxLength": 128 },
+        "organization_id": { "type": "string", "maxLength": 128 },
         "brand_id": { "type": "string", "maxLength": 128 },
         "investor_id": { "type": "string", "maxLength": 128 },
         "name": { "type": "string", "minLength": 1, "maxLength": 160 },
@@ -132,13 +181,28 @@
     },
     "Conversation": {
       "title": "Conversation",
-      "description": "Channel-isolated conversation container for a brand or investor.",
+      "description": "Channel-isolated conversation container for a brand or investor with inbox status, assignment, tags, sharing, read state, and reply tracking.",
       "type": "object",
       "properties": {
         "id": { "type": "string", "maxLength": 128 },
+        "organization_id": { "type": "string", "maxLength": 128 },
         "brand_id": { "type": "string", "maxLength": 128 },
         "investor_id": { "type": "string", "maxLength": 128 },
+        "contact_id": { "type": "string", "maxLength": 128 },
         "channel": { "type": "string", "enum": ["email", "instagram", "whatsapp"] },
+        "status": { "type": "string", "enum": ["pendiente", "en_gestion", "respondido", "cerrado"] },
+        "assignee_id": { "type": "string", "maxLength": 128 },
+        "tags": { "type": "array" },
+        "shared_with": { "type": "array" },
+        "unread_count": { "type": "number" },
+        "read_by": { "type": "object" },
+        "last_message_at": { "type": "string", "maxLength": 64 },
+        "last_message_preview": { "type": "string", "maxLength": 300 },
+        "last_message_direction": { "type": "string", "enum": ["sent", "received"] },
+        "last_replied_by": { "type": "string", "maxLength": 128 },
+        "last_replied_at": { "type": "string", "maxLength": 64 },
+        "external_account": { "type": "string", "maxLength": 200 },
+        "updated_by": { "type": "string", "maxLength": 128 },
         "member_emails": { "type": "array" },
         "created_by": { "type": "string", "maxLength": 128 },
         "created_at": { "type": "string", "format": "date-time" },
@@ -152,6 +216,7 @@
       "type": "object",
       "properties": {
         "id": { "type": "string", "maxLength": 128 },
+        "organization_id": { "type": "string", "maxLength": 128 },
         "conversation_id": { "type": "string", "maxLength": 128 },
         "brand_id": { "type": "string", "maxLength": 128 },
         "investor_id": { "type": "string", "maxLength": 128 },
@@ -167,6 +232,9 @@
         "attachment_count": { "type": "number" },
         "area": { "type": "string", "enum": ["formato", "ventas"] },
         "sender_account": { "type": "string", "maxLength": 200 },
+        "delivery_status": { "type": "string", "enum": ["pending", "sent", "delivered", "read", "failed"] },
+        "delivery_error": { "type": "string", "maxLength": 300 },
+        "template_name": { "type": "string", "maxLength": 160 },
         "member_emails": { "type": "array" },
         "created_by": { "type": "string", "maxLength": 128 },
         "updated_by": { "type": "string", "maxLength": 128 },
@@ -181,6 +249,7 @@
       "type": "object",
       "properties": {
         "id": { "type": "string", "maxLength": 128 },
+        "organization_id": { "type": "string", "maxLength": 128 },
         "message_id": { "type": "string", "maxLength": 128 },
         "brand_id": { "type": "string", "maxLength": 128 },
         "investor_id": { "type": "string", "maxLength": 128 },
@@ -206,8 +275,10 @@
       "type": "object",
       "properties": {
         "id": { "type": "string", "maxLength": 128 },
+        "organization_id": { "type": "string", "maxLength": 128 },
         "brand_id": { "type": "string", "maxLength": 128 },
         "investor_id": { "type": "string", "maxLength": 128 },
+        "conversation_id": { "type": "string", "maxLength": 128 },
         "parent_id": { "type": "string", "maxLength": 128 },
         "content": { "type": "string", "minLength": 1, "maxLength": 10000 },
         "member_emails": { "type": "array" },
@@ -224,6 +295,7 @@
       "type": "object",
       "properties": {
         "id": { "type": "string", "maxLength": 128 },
+        "organization_id": { "type": "string", "maxLength": 128 },
         "brand_id": { "type": "string", "maxLength": 128 },
         "investor_id": { "type": "string", "maxLength": 128 },
         "title": { "type": "string", "minLength": 1, "maxLength": 200 },
@@ -251,6 +323,7 @@
       "type": "object",
       "properties": {
         "id": { "type": "string", "maxLength": 128 },
+        "organization_id": { "type": "string", "maxLength": 128 },
         "investor_id": { "type": "string", "maxLength": 128 },
         "brand_id": { "type": "string", "maxLength": 128 },
         "franchise_name": { "type": "string", "maxLength": 200 },
@@ -278,6 +351,7 @@
       "type": "object",
       "properties": {
         "id": { "type": "string", "maxLength": 128 },
+        "organization_id": { "type": "string", "maxLength": 128 },
         "investor_id": { "type": "string", "maxLength": 128 },
         "brand_id": { "type": "string", "maxLength": 128 },
         "opportunity_id": { "type": "string", "maxLength": 128 },
@@ -303,6 +377,7 @@
       "type": "object",
       "properties": {
         "id": { "type": "string", "maxLength": 128 },
+        "organization_id": { "type": "string", "maxLength": 128 },
         "brand_id": { "type": "string", "maxLength": 128 },
         "investor_id": { "type": "string", "maxLength": 128 },
         "title": { "type": "string", "minLength": 1, "maxLength": 200 },
@@ -329,6 +404,7 @@
       "type": "object",
       "properties": {
         "uid": { "type": "string", "maxLength": 128 },
+        "organization_id": { "type": "string", "maxLength": 128 },
         "email": { "type": "string", "format": "email", "maxLength": 200 },
         "display_name": { "type": "string", "minLength": 1, "maxLength": 120 },
         "busy_slots": { "type": "array" },
@@ -347,6 +423,7 @@
       "type": "object",
       "properties": {
         "id": { "type": "string", "maxLength": 128 },
+        "organization_id": { "type": "string", "maxLength": 128 },
         "table_name": { "type": "string", "maxLength": 64 },
         "record_id": { "type": "string", "maxLength": 128 },
         "action": { "type": "string", "enum": ["INSERT", "UPDATE", "DELETE"] },
@@ -361,9 +438,378 @@
         "updated_at": { "type": "string", "format": "date-time" }
       },
       "required": ["id", "table_name", "record_id", "action", "actor_id", "actor_email", "actor_name", "member_emails", "occurred_at", "created_at", "updated_at"]
+    },
+    "DocumentFolder": {
+      "title": "DocumentFolder",
+      "description": "Shared hierarchical folder in the BELIRA Document Center organized by brand, investor, contact, or project.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "organization_id": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "parent_folder_id": { "type": "string", "maxLength": 128 },
+        "scope": { "type": "string", "enum": ["general", "brand", "investor", "contact", "project"] },
+        "brand_id": { "type": "string", "maxLength": 128 },
+        "investor_id": { "type": "string", "maxLength": 128 },
+        "contact_id": { "type": "string", "maxLength": 128 },
+        "project_name": { "type": "string", "maxLength": 120 },
+        "access_mode": { "type": "string", "enum": ["workspace", "restricted", "private"] },
+        "shared_with": { "type": "array" },
+        "archived": { "type": "boolean" },
+        "archived_at": { "type": "string", "maxLength": 64 },
+        "archived_by": { "type": "string", "maxLength": 128 },
+        "member_emails": { "type": "array" },
+        "created_by": { "type": "string", "maxLength": 128 },
+        "updated_by": { "type": "string", "maxLength": 128 },
+        "created_at": { "type": "string", "format": "date-time" },
+        "updated_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "scope", "access_mode", "shared_with", "archived", "member_emails", "created_by", "updated_by", "created_at", "updated_at"]
+    },
+    "Document": {
+      "title": "Document",
+      "description": "Shared CRM document with versioning, access permissions, manual retention, and entity/conversation links.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "organization_id": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "description": { "type": "string", "maxLength": 2000 },
+        "category": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "folder_id": { "type": "string", "maxLength": 128 },
+        "brand_id": { "type": "string", "maxLength": 128 },
+        "investor_id": { "type": "string", "maxLength": 128 },
+        "contact_id": { "type": "string", "maxLength": 128 },
+        "opportunity_id": { "type": "string", "maxLength": 128 },
+        "conversation_id": { "type": "string", "maxLength": 128 },
+        "project_name": { "type": "string", "maxLength": 120 },
+        "tags": { "type": "array" },
+        "file_name": { "type": "string", "minLength": 1, "maxLength": 255 },
+        "mime_type": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "file_size": { "type": "number" },
+        "current_version": { "type": "number" },
+        "current_version_id": { "type": "string", "maxLength": 128 },
+        "storage_provider": { "type": "string", "enum": ["firebase_storage", "firestore_chunks"] },
+        "checksum": { "type": "string", "maxLength": 128 },
+        "access_mode": { "type": "string", "enum": ["workspace", "restricted", "private"] },
+        "allow_team_edit": { "type": "boolean" },
+        "shared_with": { "type": "array" },
+        "edit_uids": { "type": "array" },
+        "retention_policy": { "type": "string", "enum": ["manual"] },
+        "archived": { "type": "boolean" },
+        "archived_at": { "type": "string", "maxLength": 64 },
+        "archived_by": { "type": "string", "maxLength": 128 },
+        "last_downloaded_by": { "type": "string", "maxLength": 128 },
+        "last_downloaded_at": { "type": "string", "maxLength": 64 },
+        "download_count": { "type": "number" },
+        "member_emails": { "type": "array" },
+        "created_by": { "type": "string", "maxLength": 128 },
+        "updated_by": { "type": "string", "maxLength": 128 },
+        "created_at": { "type": "string", "format": "date-time" },
+        "updated_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "title", "category", "file_name", "mime_type", "file_size", "current_version", "current_version_id", "storage_provider", "access_mode", "allow_team_edit", "shared_with", "edit_uids", "retention_policy", "archived", "download_count", "member_emails", "created_by", "updated_by", "created_at", "updated_at"]
+    },
+    "DocumentVersion": {
+      "title": "DocumentVersion",
+      "description": "Immutable historical file version belonging to a Document in permanent cloud storage.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "organization_id": { "type": "string", "maxLength": 128 },
+        "document_id": { "type": "string", "maxLength": 128 },
+        "version_number": { "type": "number" },
+        "file_name": { "type": "string", "minLength": 1, "maxLength": 255 },
+        "mime_type": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "file_size": { "type": "number" },
+        "checksum": { "type": "string", "maxLength": 128 },
+        "change_note": { "type": "string", "maxLength": 500 },
+        "storage_provider": { "type": "string", "enum": ["firebase_storage", "firestore_chunks"] },
+        "storage_path": { "type": "string", "maxLength": 500 },
+        "storage_url": { "type": "string", "maxLength": 2000 },
+        "chunk_count": { "type": "number" },
+        "uploaded_by": { "type": "string", "maxLength": 128 },
+        "access_mode": { "type": "string", "enum": ["workspace", "restricted", "private"] },
+        "shared_with": { "type": "array" },
+        "doc_owner_uid": { "type": "string", "maxLength": 128 },
+        "member_emails": { "type": "array" },
+        "created_by": { "type": "string", "maxLength": 128 },
+        "created_at": { "type": "string", "format": "date-time" },
+        "updated_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "document_id", "version_number", "file_name", "mime_type", "file_size", "storage_provider", "chunk_count", "uploaded_by", "access_mode", "shared_with", "doc_owner_uid", "member_emails", "created_by", "created_at", "updated_at"]
+    },
+    "DocumentChunk": {
+      "title": "DocumentChunk",
+      "description": "Persistent Cloud Firestore base64 blob chunk for document versions when stored in Firestore chunked storage.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "organization_id": { "type": "string", "maxLength": 128 },
+        "document_id": { "type": "string", "maxLength": 128 },
+        "version_id": { "type": "string", "maxLength": 128 },
+        "chunk_index": { "type": "number" },
+        "data": { "type": "string", "minLength": 1, "maxLength": 700000 },
+        "member_emails": { "type": "array" },
+        "created_by": { "type": "string", "maxLength": 128 },
+        "created_at": { "type": "string", "format": "date-time" },
+        "updated_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "document_id", "version_id", "chunk_index", "data", "member_emails", "created_by", "created_at", "updated_at"]
+    },
+    "DocumentLog": {
+      "title": "DocumentLog",
+      "description": "Immutable activity log for document uploads, modifications, permission updates, previews, downloads, and recoveries.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "organization_id": { "type": "string", "maxLength": 128 },
+        "document_id": { "type": "string", "maxLength": 128 },
+        "action": { "type": "string", "enum": ["UPLOAD", "NEW_VERSION", "UPDATE", "PERMISSIONS", "DOWNLOAD", "PREVIEW", "RESTORE_VERSION", "ARCHIVE", "RESTORE_DOC", "DELETE"] },
+        "version_number": { "type": "number" },
+        "file_name": { "type": "string", "maxLength": 255 },
+        "details": { "type": "string", "maxLength": 500 },
+        "actor_id": { "type": "string", "maxLength": 128 },
+        "actor_email": { "type": "string", "maxLength": 200 },
+        "actor_name": { "type": "string", "maxLength": 120 },
+        "member_emails": { "type": "array" },
+        "occurred_at": { "type": "string", "format": "date-time" },
+        "created_at": { "type": "string", "format": "date-time" },
+        "updated_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "document_id", "action", "actor_id", "actor_email", "actor_name", "member_emails", "occurred_at", "created_at", "updated_at"]
+    },
+    "AutomationRule": {
+      "title": "AutomationRule",
+      "description": "Configurable commercial automation rule for follow-ups, SLA alerts, lead routing, overdue tasks, and pipeline transitions.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "organization_id": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "description": { "type": "string", "maxLength": 500 },
+        "trigger_type": {
+          "type": "string",
+          "enum": [
+            "follow_up_reminder",
+            "unanswered_contact",
+            "upcoming_meeting",
+            "new_message",
+            "lead_assignment",
+            "opportunity_stage_change",
+            "overdue_task",
+            "inactive_contact"
+          ]
+        },
+        "enabled": { "type": "boolean" },
+        "entity_scope": {
+          "type": "string",
+          "enum": ["all", "brands", "investors", "opportunities", "conversations", "tasks", "meetings"]
+        },
+        "delay_minutes": { "type": "number" },
+        "target_stage": { "type": "string", "maxLength": 120 },
+        "target_channel": { "type": "string", "maxLength": 40 },
+        "action_type": {
+          "type": "string",
+          "enum": ["notify_and_alert", "create_task", "assign_owner", "notify_and_create_task"]
+        },
+        "assignee_id": { "type": "string", "maxLength": 128 },
+        "assignment_mode": {
+          "type": "string",
+          "enum": ["fixed", "round_robin", "entity_owner"]
+        },
+        "task_title_template": { "type": "string", "maxLength": 200 },
+        "task_priority": { "type": "string", "enum": ["Alta", "Media", "Baja"] },
+        "cooldown_hours": { "type": "number" },
+        "notify_toast": { "type": "boolean" },
+        "last_run_at": { "type": "string", "maxLength": 64 },
+        "trigger_count": { "type": "number" },
+        "member_emails": { "type": "array" },
+        "created_by": { "type": "string", "maxLength": 128 },
+        "updated_by": { "type": "string", "maxLength": 128 },
+        "created_at": { "type": "string", "format": "date-time" },
+        "updated_at": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "name",
+        "description",
+        "trigger_type",
+        "enabled",
+        "entity_scope",
+        "delay_minutes",
+        "action_type",
+        "assignment_mode",
+        "task_title_template",
+        "task_priority",
+        "cooldown_hours",
+        "notify_toast",
+        "trigger_count",
+        "member_emails",
+        "created_by",
+        "updated_by",
+        "created_at",
+        "updated_at"
+      ]
+    },
+    "AutomationAlert": {
+      "title": "AutomationAlert",
+      "description": "Persisted idempotent commercial automation alert and execution history entry.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "organization_id": { "type": "string", "maxLength": 128 },
+        "rule_id": { "type": "string", "maxLength": 128 },
+        "rule_name": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "trigger_type": {
+          "type": "string",
+          "enum": [
+            "follow_up_reminder",
+            "unanswered_contact",
+            "upcoming_meeting",
+            "new_message",
+            "lead_assignment",
+            "opportunity_stage_change",
+            "overdue_task",
+            "inactive_contact"
+          ]
+        },
+        "dedupe_key": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "message": { "type": "string", "minLength": 1, "maxLength": 600 },
+        "severity": { "type": "string", "enum": ["info", "warning", "urgent"] },
+        "status": { "type": "string", "enum": ["active", "acknowledged", "resolved", "dismissed"] },
+        "entity_kind": {
+          "type": "string",
+          "enum": ["brand", "investor", "opportunity", "conversation", "task", "meeting", "system"]
+        },
+        "entity_id": { "type": "string", "maxLength": 128 },
+        "brand_id": { "type": "string", "maxLength": 128 },
+        "investor_id": { "type": "string", "maxLength": 128 },
+        "opportunity_id": { "type": "string", "maxLength": 128 },
+        "task_id": { "type": "string", "maxLength": 128 },
+        "target_uid": { "type": "string", "maxLength": 128 },
+        "action_taken": { "type": "string", "maxLength": 300 },
+        "triggered_at": { "type": "string", "maxLength": 64 },
+        "resolved_at": { "type": "string", "maxLength": 64 },
+        "resolved_by": { "type": "string", "maxLength": 128 },
+        "member_emails": { "type": "array" },
+        "created_by": { "type": "string", "maxLength": 128 },
+        "updated_by": { "type": "string", "maxLength": 128 },
+        "created_at": { "type": "string", "format": "date-time" },
+        "updated_at": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "rule_id",
+        "rule_name",
+        "trigger_type",
+        "dedupe_key",
+        "title",
+        "message",
+        "severity",
+        "status",
+        "entity_kind",
+        "action_taken",
+        "triggered_at",
+        "member_emails",
+        "created_by",
+        "updated_by",
+        "created_at",
+        "updated_at"
+      ]
+    },
+    "BackupSchedule": {
+      "title": "BackupSchedule",
+      "description": "Programmable workspace backup policy and execution schedule.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "organization_id": { "type": "string", "maxLength": 128 },
+        "enabled": { "type": "boolean" },
+        "frequency": { "type": "string", "enum": ["daily", "weekly", "monthly"] },
+        "hour_utc": { "type": "number" },
+        "day_of_week": { "type": "number" },
+        "day_of_month": { "type": "number" },
+        "include_attachments": { "type": "boolean" },
+        "include_documents": { "type": "boolean" },
+        "auto_download": { "type": "boolean" },
+        "retention_days": { "type": "number" },
+        "last_run_at": { "type": "string", "maxLength": 64 },
+        "last_run_by": { "type": "string", "maxLength": 200 },
+        "next_due_at": { "type": "string", "maxLength": 64 },
+        "member_emails": { "type": "array" },
+        "created_by": { "type": "string", "maxLength": 128 },
+        "updated_by": { "type": "string", "maxLength": 128 },
+        "created_at": { "type": "string", "format": "date-time" },
+        "updated_at": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "enabled",
+        "frequency",
+        "hour_utc",
+        "include_attachments",
+        "include_documents",
+        "auto_download",
+        "retention_days",
+        "member_emails",
+        "created_by",
+        "updated_by",
+        "created_at",
+        "updated_at"
+      ]
+    },
+    "BackupRun": {
+      "title": "BackupRun",
+      "description": "Immutable execution record of manual, scheduled, or API-exported backups.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "organization_id": { "type": "string", "maxLength": 128 },
+        "trigger_mode": { "type": "string", "enum": ["manual", "scheduled", "api_export"] },
+        "format": { "type": "string", "enum": ["zip", "json"] },
+        "scope_summary": { "type": "string", "minLength": 1, "maxLength": 300 },
+        "total_records": { "type": "number" },
+        "file_size_bytes": { "type": "number" },
+        "checksum_sha256": { "type": "string", "maxLength": 128 },
+        "collections_included": { "type": "array" },
+        "actor_id": { "type": "string", "maxLength": 128 },
+        "actor_email": { "type": "string", "maxLength": 200 },
+        "actor_name": { "type": "string", "maxLength": 120 },
+        "member_emails": { "type": "array" },
+        "occurred_at": { "type": "string", "format": "date-time" },
+        "created_at": { "type": "string", "format": "date-time" },
+        "updated_at": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "trigger_mode",
+        "format",
+        "scope_summary",
+        "total_records",
+        "file_size_bytes",
+        "checksum_sha256",
+        "collections_included",
+        "actor_id",
+        "actor_email",
+        "actor_name",
+        "member_emails",
+        "occurred_at",
+        "created_at",
+        "updated_at"
+      ]
     }
   },
   "firestore": {
+    "/organizations/{orgId}": {
+      "schema": { "$ref": "#/entities/Organization" },
+      "description": "Multi-tenant SaaS workspaces with isolated data boundaries."
+    },
+    "/memberships/{membershipId}": {
+      "schema": { "$ref": "#/entities/Membership" },
+      "description": "Organization-scoped user memberships and roles."
+    },
     "/authorized_users/{userKey}": {
       "schema": { "$ref": "#/entities/AuthorizedUser" },
       "description": "Allowlisted CRM users who can access the workspace."
@@ -431,6 +877,42 @@
     "/audit_logs/{logId}": {
       "schema": { "$ref": "#/entities/AuditLog" },
       "description": "Immutable modification history."
+    },
+    "/document_folders/{folderId}": {
+      "schema": { "$ref": "#/entities/DocumentFolder" },
+      "description": "Shared folders organizing CRM documents by entity, contact, or project."
+    },
+    "/documents/{docId}": {
+      "schema": { "$ref": "#/entities/Document" },
+      "description": "Document metadata, permissions, links, and active version pointer."
+    },
+    "/document_versions/{versionId}": {
+      "schema": { "$ref": "#/entities/DocumentVersion" },
+      "description": "Version history metadata for CRM documents."
+    },
+    "/document_chunks/{chunkId}": {
+      "schema": { "$ref": "#/entities/DocumentChunk" },
+      "description": "Permanent Firestore chunked binary payloads for documents stored in Firestore."
+    },
+    "/document_logs/{logId}": {
+      "schema": { "$ref": "#/entities/DocumentLog" },
+      "description": "Immutable audit log of document uploads, edits, previews, downloads, and recoveries."
+    },
+    "/automation_rules/{ruleId}": {
+      "schema": { "$ref": "#/entities/AutomationRule" },
+      "description": "Configurable commercial automation rules."
+    },
+    "/automation_alerts/{alertId}": {
+      "schema": { "$ref": "#/entities/AutomationAlert" },
+      "description": "Persisted commercial automation alerts and execution history."
+    },
+    "/backup_schedules/{scheduleId}": {
+      "schema": { "$ref": "#/entities/BackupSchedule" },
+      "description": "Programmable workspace backup policy and execution schedule."
+    },
+    "/backup_runs/{runId}": {
+      "schema": { "$ref": "#/entities/BackupRun" },
+      "description": "Immutable audit log of CRM backup exports and verifications."
     }
   }
 }

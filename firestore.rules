@@ -70,6 +70,63 @@ service cloud.firestore {
         || (isAuthorizedUserDoc() && get(authDocPath()).data.role == 'admin');
     }
 
+    function defaultOrgId() {
+      return 'org_300_argentina';
+    }
+
+    function docOrgId(data) {
+      return ('organization_id' in data && data.organization_id is string && data.organization_id.size() > 0)
+        ? data.organization_id
+        : defaultOrgId();
+    }
+
+    function membershipDocPath(orgId) {
+      return /databases/$(database)/documents/memberships/$(orgId + '__' + emailKey());
+    }
+
+    function isOrgActiveMember(orgId) {
+      return isBootstrapAdmin()
+        || (
+          isVerifiedUser()
+          && isValidId(orgId)
+          && exists(membershipDocPath(orgId))
+          && get(membershipDocPath(orgId)).data.active == true
+          && get(membershipDocPath(orgId)).data.email == userEmail()
+          && get(membershipDocPath(orgId)).data.organization_id == orgId
+        );
+    }
+
+    function isOrgAdmin(orgId) {
+      return isBootstrapAdmin()
+        || (
+          isOrgActiveMember(orgId)
+          && get(membershipDocPath(orgId)).data.role in ['owner', 'admin']
+        );
+    }
+
+    function isAuthorizedInData(data) {
+      return isBootstrapAdmin()
+        || isOrgActiveMember(docOrgId(data))
+        || (docOrgId(data) == defaultOrgId() && isAuthorizedUserDoc());
+    }
+
+    function isRecordOrgAdmin(data) {
+      return isBootstrapAdmin()
+        || isOrgAdmin(docOrgId(data))
+        || (docOrgId(data) == defaultOrgId() && isAdmin());
+    }
+
+    function isWorkspaceMember(data) {
+      return isBootstrapAdmin()
+        || ('member_emails' in data && data.member_emails is list && userEmail() in data.member_emails);
+    }
+
+    function canDeleteOwned(data) {
+      return isAuthorizedInData(data)
+        && isWorkspaceMember(data)
+        && (isRecordOrgAdmin(data) || ('created_by' in data && data.created_by == request.auth.uid));
+    }
+
     function isValidMemberEmails(listVal) {
       return listVal is list
         && listVal.size() >= 1
@@ -87,6 +144,20 @@ service cloud.firestore {
       return val == null || (val is string && val.size() <= maxLen);
     }
 
+    function isValidOptionalOrgField(data) {
+      return !('organization_id' in data) || isValidOptionalId(data.organization_id);
+    }
+
+    function isValidOrgTransition() {
+      return !('organization_id' in existing())
+        ? (!('organization_id' in incoming()) || (isValidId(incoming().organization_id) && incoming().organization_id == defaultOrgId()))
+        : ('organization_id' in incoming() && incoming().organization_id == existing().organization_id);
+    }
+
+    function sameOrgAsDoc(col, targetId, expectedOrgId) {
+      return docOrgId(get(/databases/$(database)/documents/$(col)/$(targetId)).data) == expectedOrgId;
+    }
+
     function hasValidCreateTimestamps() {
       return incoming().created_at == request.time
         && incoming().updated_at == request.time
@@ -101,6 +172,42 @@ service cloud.firestore {
     }
 
     // --- Validation Helpers (Pillar 2: Anti-Update-Gap) ---
+    function isValidOrganization(data) {
+      return data.keys().hasAll(['id', 'name', 'slug', 'sector', 'plan', 'status', 'timezone', 'owner_uid', 'owner_email', 'max_users', 'member_emails', 'created_by', 'updated_by', 'created_at', 'updated_at'])
+        && data.keys().hasOnly(['id', 'name', 'slug', 'sector', 'plan', 'status', 'timezone', 'owner_uid', 'owner_email', 'max_users', 'member_emails', 'created_by', 'updated_by', 'created_at', 'updated_at'])
+        && isValidId(data.id)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && data.slug is string && data.slug.size() >= 1 && data.slug.size() <= 80 && data.slug.matches('^[a-z0-9\\-]+$')
+        && data.sector is string && data.sector.size() <= 120
+        && data.plan in ['starter', 'pro', 'enterprise']
+        && data.status in ['active', 'suspended']
+        && data.timezone is string && data.timezone.size() >= 1 && data.timezone.size() <= 80
+        && isValidId(data.owner_uid)
+        && data.owner_email is string && data.owner_email.size() >= 5 && data.owner_email.size() <= 200
+        && data.max_users is number && data.max_users >= 1 && data.max_users <= 500
+        && isValidMemberEmails(data.member_emails)
+        && isValidId(data.created_by)
+        && isValidId(data.updated_by)
+        && data.created_at is timestamp
+        && data.updated_at is timestamp;
+    }
+
+    function isValidMembership(data) {
+      return data.keys().hasAll(['id', 'organization_id', 'email', 'uid', 'display_name', 'role', 'active', 'invited_by', 'member_emails', 'created_at', 'updated_at'])
+        && data.keys().hasOnly(['id', 'organization_id', 'email', 'uid', 'display_name', 'role', 'active', 'invited_by', 'member_emails', 'created_at', 'updated_at'])
+        && isValidId(data.id)
+        && isValidId(data.organization_id)
+        && data.email is string && data.email.size() >= 5 && data.email.size() <= 200
+        && isValidOptionalId(data.uid)
+        && data.display_name is string && data.display_name.size() >= 1 && data.display_name.size() <= 120
+        && data.role in ['owner', 'admin', 'invitado']
+        && data.active is bool
+        && isValidId(data.invited_by)
+        && isValidMemberEmails(data.member_emails)
+        && data.created_at is timestamp
+        && data.updated_at is timestamp;
+    }
+
     function isValidAuthorizedUser(data) {
       return data.keys().hasAll(['email', 'display_name', 'role', 'active', 'added_by', 'visible_to', 'created_at', 'updated_at'])
         && data.keys().hasOnly(['email', 'display_name', 'role', 'active', 'added_by', 'visible_to', 'created_at', 'updated_at'])
@@ -117,8 +224,9 @@ service cloud.firestore {
 
     function isValidProfile(data) {
       return data.keys().hasAll(['uid', 'email', 'display_name', 'role', 'member_emails', 'created_at', 'updated_at'])
-        && data.keys().hasOnly(['uid', 'email', 'display_name', 'role', 'default_area', 'whatsapp_number', 'instagram_handle', 'avatar_url', 'member_emails', 'created_at', 'updated_at'])
+        && data.keys().hasOnly(['uid', 'organization_id', 'email', 'display_name', 'role', 'default_area', 'whatsapp_number', 'instagram_handle', 'avatar_url', 'notification_prefs', 'member_emails', 'created_at', 'updated_at'])
         && isValidId(data.uid)
+        && isValidOptionalOrgField(data)
         && data.email is string && data.email.size() >= 5 && data.email.size() <= 200
         && data.display_name is string && data.display_name.size() >= 1 && data.display_name.size() <= 120
         && data.role in ['admin', 'invitado']
@@ -126,6 +234,7 @@ service cloud.firestore {
         && (!('whatsapp_number' in data) || (data.whatsapp_number is string && data.whatsapp_number.size() <= 40))
         && (!('instagram_handle' in data) || (data.instagram_handle is string && data.instagram_handle.size() <= 100))
         && (!('avatar_url' in data) || data.avatar_url == null || (data.avatar_url is string && data.avatar_url.size() <= 200000 && (data.avatar_url == '' || data.avatar_url.matches('^data:image/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$') || data.avatar_url.matches('^https://.*'))))
+        && (!('notification_prefs' in data) || (data.notification_prefs is map && data.notification_prefs.keys().size() <= 10))
         && isValidMemberEmails(data.member_emails)
         && data.created_at is timestamp
         && data.updated_at is timestamp;
@@ -133,8 +242,9 @@ service cloud.firestore {
 
     function isValidStage(data) {
       return data.keys().hasAll(['id', 'kind', 'name', 'position', 'member_emails', 'created_by', 'created_at', 'updated_at'])
-        && data.keys().hasOnly(['id', 'kind', 'name', 'position', 'member_emails', 'created_by', 'created_at', 'updated_at'])
+        && data.keys().hasOnly(['id', 'organization_id', 'kind', 'name', 'position', 'member_emails', 'created_by', 'created_at', 'updated_at'])
         && isValidId(data.id)
+        && isValidOptionalOrgField(data)
         && data.kind in ['brand', 'investor', 'opportunity']
         && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
         && data.position is number && data.position >= 0 && data.position <= 999
@@ -146,8 +256,9 @@ service cloud.firestore {
 
     function isValidBrand(data) {
       return data.keys().hasAll(['id', 'name', 'sector', 'province', 'status', 'own_branches', 'franchises', 'first_contact', 'in_sales', 'details', 'member_emails', 'created_by', 'updated_by', 'created_at', 'updated_at'])
-        && data.keys().hasOnly(['id', 'name', 'sector', 'province', 'status', 'own_branches', 'franchises', 'first_contact', 'in_sales', 'details', 'member_emails', 'created_by', 'updated_by', 'created_at', 'updated_at'])
+        && data.keys().hasOnly(['id', 'organization_id', 'name', 'sector', 'province', 'status', 'own_branches', 'franchises', 'first_contact', 'in_sales', 'details', 'member_emails', 'created_by', 'updated_by', 'created_at', 'updated_at'])
         && isValidId(data.id)
+        && isValidOptionalOrgField(data)
         && data.name is string && data.name.size() >= 1 && data.name.size() <= 200
         && data.sector is string && data.sector.size() <= 120
         && data.province is string && data.province.size() <= 120
@@ -166,8 +277,9 @@ service cloud.firestore {
 
     function isValidInvestor(data) {
       return data.keys().hasAll(['id', 'name', 'city', 'province', 'status', 'capital', 'advisor_id', 'details', 'member_emails', 'created_by', 'updated_by', 'created_at', 'updated_at'])
-        && data.keys().hasOnly(['id', 'name', 'city', 'province', 'status', 'capital', 'advisor_id', 'details', 'member_emails', 'created_by', 'updated_by', 'created_at', 'updated_at'])
+        && data.keys().hasOnly(['id', 'organization_id', 'name', 'city', 'province', 'status', 'capital', 'advisor_id', 'details', 'member_emails', 'created_by', 'updated_by', 'created_at', 'updated_at'])
         && isValidId(data.id)
+        && isValidOptionalOrgField(data)
         && data.name is string && data.name.size() >= 1 && data.name.size() <= 200
         && data.city is string && data.city.size() <= 120
         && data.province is string && data.province.size() <= 120
@@ -184,8 +296,9 @@ service cloud.firestore {
 
     function isValidBrandInvestor(data) {
       return data.keys().hasAll(['id', 'brand_id', 'investor_id', 'member_emails', 'created_by', 'created_at', 'updated_at'])
-        && data.keys().hasOnly(['id', 'brand_id', 'investor_id', 'member_emails', 'created_by', 'created_at', 'updated_at'])
+        && data.keys().hasOnly(['id', 'organization_id', 'brand_id', 'investor_id', 'member_emails', 'created_by', 'created_at', 'updated_at'])
         && isValidId(data.id)
+        && isValidOptionalOrgField(data)
         && isValidId(data.brand_id)
         && isValidId(data.investor_id)
         && isValidMemberEmails(data.member_emails)
@@ -196,8 +309,9 @@ service cloud.firestore {
 
     function isValidContact(data) {
       return data.keys().hasAll(['id', 'brand_id', 'investor_id', 'name', 'position', 'email', 'phone', 'member_emails', 'created_by', 'updated_by', 'created_at', 'updated_at'])
-        && data.keys().hasOnly(['id', 'brand_id', 'investor_id', 'name', 'position', 'email', 'phone', 'member_emails', 'created_by', 'updated_by', 'created_at', 'updated_at'])
+        && data.keys().hasOnly(['id', 'organization_id', 'brand_id', 'investor_id', 'name', 'position', 'email', 'phone', 'member_emails', 'created_by', 'updated_by', 'created_at', 'updated_at'])
         && isValidId(data.id)
+        && isValidOptionalOrgField(data)
         && isValidOptionalId(data.brand_id)
         && isValidOptionalId(data.investor_id)
         && ((data.brand_id != null && data.investor_id == null) || (data.brand_id == null && data.investor_id != null))
@@ -214,12 +328,27 @@ service cloud.firestore {
 
     function isValidConversation(data) {
       return data.keys().hasAll(['id', 'brand_id', 'investor_id', 'channel', 'member_emails', 'created_by', 'created_at', 'updated_at'])
-        && data.keys().hasOnly(['id', 'brand_id', 'investor_id', 'channel', 'member_emails', 'created_by', 'created_at', 'updated_at'])
+        && data.keys().hasOnly(['id', 'organization_id', 'brand_id', 'investor_id', 'contact_id', 'channel', 'status', 'assignee_id', 'tags', 'shared_with', 'unread_count', 'read_by', 'last_message_at', 'last_message_preview', 'last_message_direction', 'last_replied_by', 'last_replied_at', 'external_account', 'updated_by', 'member_emails', 'created_by', 'created_at', 'updated_at'])
         && isValidId(data.id)
+        && isValidOptionalOrgField(data)
         && isValidOptionalId(data.brand_id)
         && isValidOptionalId(data.investor_id)
         && ((data.brand_id != null && data.investor_id == null) || (data.brand_id == null && data.investor_id != null))
+        && (!('contact_id' in data) || isValidOptionalId(data.contact_id))
         && data.channel in ['email', 'instagram', 'whatsapp']
+        && (!('status' in data) || data.status in ['pendiente', 'en_gestion', 'respondido', 'cerrado'])
+        && (!('assignee_id' in data) || isValidOptionalId(data.assignee_id))
+        && (!('tags' in data) || (data.tags is list && data.tags.size() <= 15 && (data.tags.size() == 0 || (data.tags[0] is string && data.tags[0].size() >= 1 && data.tags[0].size() <= 40))))
+        && (!('shared_with' in data) || (data.shared_with is list && data.shared_with.size() <= 30 && (data.shared_with.size() == 0 || (data.shared_with[0] is string && data.shared_with[0].size() >= 1 && data.shared_with[0].size() <= 200))))
+        && (!('unread_count' in data) || (data.unread_count is number && data.unread_count >= 0 && data.unread_count <= 9999))
+        && (!('read_by' in data) || (data.read_by is map && data.read_by.keys().size() <= 30))
+        && (!('last_message_at' in data) || isValidOptionalString(data.last_message_at, 64))
+        && (!('last_message_preview' in data) || isValidOptionalString(data.last_message_preview, 300))
+        && (!('last_message_direction' in data) || data.last_message_direction == null || data.last_message_direction in ['sent', 'received'])
+        && (!('last_replied_by' in data) || isValidOptionalId(data.last_replied_by))
+        && (!('last_replied_at' in data) || isValidOptionalString(data.last_replied_at, 64))
+        && (!('external_account' in data) || isValidOptionalString(data.external_account, 200))
+        && (!('updated_by' in data) || isValidOptionalId(data.updated_by))
         && isValidMemberEmails(data.member_emails)
         && isValidId(data.created_by)
         && data.created_at is timestamp
@@ -228,8 +357,9 @@ service cloud.firestore {
 
     function isValidMessage(data) {
       return data.keys().hasAll(['id', 'conversation_id', 'brand_id', 'investor_id', 'channel', 'contact_id', 'direction', 'subject', 'content', 'external_id', 'occurred_at', 'attachment_name', 'member_emails', 'created_by', 'updated_by', 'created_at', 'updated_at'])
-        && data.keys().hasOnly(['id', 'conversation_id', 'brand_id', 'investor_id', 'channel', 'contact_id', 'direction', 'subject', 'content', 'external_id', 'occurred_at', 'attachment_name', 'message_type', 'attachment_count', 'area', 'sender_account', 'member_emails', 'created_by', 'updated_by', 'created_at', 'updated_at'])
+        && data.keys().hasOnly(['id', 'organization_id', 'conversation_id', 'brand_id', 'investor_id', 'channel', 'contact_id', 'direction', 'subject', 'content', 'external_id', 'occurred_at', 'attachment_name', 'message_type', 'attachment_count', 'area', 'sender_account', 'delivery_status', 'delivery_error', 'template_name', 'member_emails', 'created_by', 'updated_by', 'created_at', 'updated_at'])
         && isValidId(data.id)
+        && isValidOptionalOrgField(data)
         && isValidId(data.conversation_id)
         && isValidOptionalId(data.brand_id)
         && isValidOptionalId(data.investor_id)
@@ -246,6 +376,9 @@ service cloud.firestore {
         && (!('attachment_count' in data) || (data.attachment_count is number && data.attachment_count >= 0 && data.attachment_count <= 20))
         && (!('area' in data) || data.area in ['formato', 'ventas'])
         && (!('sender_account' in data) || (data.sender_account is string && data.sender_account.size() <= 200))
+        && (!('delivery_status' in data) || data.delivery_status == null || data.delivery_status in ['pending', 'sent', 'delivered', 'read', 'failed'])
+        && (!('delivery_error' in data) || isValidOptionalString(data.delivery_error, 300))
+        && (!('template_name' in data) || isValidOptionalString(data.template_name, 160))
         && isValidMemberEmails(data.member_emails)
         && isValidId(data.created_by)
         && isValidId(data.updated_by)
@@ -255,8 +388,9 @@ service cloud.firestore {
 
     function isValidMessageAttachment(data) {
       return data.keys().hasAll(['id', 'message_id', 'channel', 'media_kind', 'file_name', 'mime_type', 'file_size', 'member_emails', 'created_by', 'created_at', 'updated_at'])
-        && data.keys().hasOnly(['id', 'message_id', 'brand_id', 'investor_id', 'channel', 'media_kind', 'file_name', 'mime_type', 'file_size', 'data_url', 'external_url', 'gmail_message_id', 'gmail_attachment_id', 'member_emails', 'created_by', 'created_at', 'updated_at'])
+        && data.keys().hasOnly(['id', 'organization_id', 'message_id', 'brand_id', 'investor_id', 'channel', 'media_kind', 'file_name', 'mime_type', 'file_size', 'data_url', 'external_url', 'gmail_message_id', 'gmail_attachment_id', 'member_emails', 'created_by', 'created_at', 'updated_at'])
         && isValidId(data.id)
+        && isValidOptionalOrgField(data)
         && isValidId(data.message_id)
         && (!('brand_id' in data) || isValidOptionalId(data.brand_id))
         && (!('investor_id' in data) || isValidOptionalId(data.investor_id))
@@ -277,11 +411,13 @@ service cloud.firestore {
 
     function isValidNote(data) {
       return data.keys().hasAll(['id', 'brand_id', 'investor_id', 'parent_id', 'content', 'member_emails', 'created_by', 'updated_by', 'created_at', 'updated_at'])
-        && data.keys().hasOnly(['id', 'brand_id', 'investor_id', 'parent_id', 'content', 'member_emails', 'created_by', 'updated_by', 'created_at', 'updated_at'])
+        && data.keys().hasOnly(['id', 'organization_id', 'brand_id', 'investor_id', 'conversation_id', 'parent_id', 'content', 'member_emails', 'created_by', 'updated_by', 'created_at', 'updated_at'])
         && isValidId(data.id)
+        && isValidOptionalOrgField(data)
         && isValidOptionalId(data.brand_id)
         && isValidOptionalId(data.investor_id)
         && ((data.brand_id != null && data.investor_id == null) || (data.brand_id == null && data.investor_id != null))
+        && (!('conversation_id' in data) || isValidOptionalId(data.conversation_id))
         && isValidOptionalId(data.parent_id)
         && data.content is string && data.content.size() >= 1 && data.content.size() <= 10000
         && isValidMemberEmails(data.member_emails)
@@ -293,8 +429,9 @@ service cloud.firestore {
 
     function isValidTask(data) {
       return data.keys().hasAll(['id', 'brand_id', 'investor_id', 'title', 'description', 'due_at', 'remind_at', 'priority', 'status', 'assignee_id', 'member_emails', 'created_by', 'updated_by', 'created_at', 'updated_at'])
-        && data.keys().hasOnly(['id', 'brand_id', 'investor_id', 'title', 'description', 'due_at', 'remind_at', 'priority', 'status', 'task_type', 'opportunity_id', 'outcome', 'completed_at', 'assignee_id', 'member_emails', 'created_by', 'updated_by', 'created_at', 'updated_at'])
+        && data.keys().hasOnly(['id', 'organization_id', 'brand_id', 'investor_id', 'title', 'description', 'due_at', 'remind_at', 'priority', 'status', 'task_type', 'opportunity_id', 'outcome', 'completed_at', 'assignee_id', 'member_emails', 'created_by', 'updated_by', 'created_at', 'updated_at'])
         && isValidId(data.id)
+        && isValidOptionalOrgField(data)
         && isValidOptionalId(data.brand_id)
         && isValidOptionalId(data.investor_id)
         && data.title is string && data.title.size() >= 1 && data.title.size() <= 200
@@ -317,8 +454,9 @@ service cloud.firestore {
 
     function isValidOpportunity(data) {
       return data.keys().hasAll(['id', 'investor_id', 'brand_id', 'franchise_name', 'title', 'estimated_investment', 'franchise_fee', 'stage', 'outcome_status', 'probability', 'expected_close_date', 'next_action', 'observations', 'owner_id', 'member_emails', 'created_by', 'updated_by', 'created_at', 'updated_at'])
-        && data.keys().hasOnly(['id', 'investor_id', 'brand_id', 'franchise_name', 'title', 'estimated_investment', 'franchise_fee', 'stage', 'outcome_status', 'probability', 'expected_close_date', 'next_action', 'observations', 'owner_id', 'member_emails', 'created_by', 'updated_by', 'created_at', 'updated_at'])
+        && data.keys().hasOnly(['id', 'organization_id', 'investor_id', 'brand_id', 'franchise_name', 'title', 'estimated_investment', 'franchise_fee', 'stage', 'outcome_status', 'probability', 'expected_close_date', 'next_action', 'observations', 'owner_id', 'member_emails', 'created_by', 'updated_by', 'created_at', 'updated_at'])
         && isValidId(data.id)
+        && isValidOptionalOrgField(data)
         && isValidId(data.investor_id)
         && isValidOptionalId(data.brand_id)
         && data.franchise_name is string && data.franchise_name.size() <= 200
@@ -341,8 +479,9 @@ service cloud.firestore {
 
     function isValidCall(data) {
       return data.keys().hasAll(['id', 'investor_id', 'brand_id', 'opportunity_id', 'contact_id', 'phone', 'direction', 'outcome', 'occurred_at', 'duration_minutes', 'notes', 'follow_up_task_id', 'member_emails', 'created_by', 'updated_by', 'created_at', 'updated_at'])
-        && data.keys().hasOnly(['id', 'investor_id', 'brand_id', 'opportunity_id', 'contact_id', 'phone', 'direction', 'outcome', 'occurred_at', 'duration_minutes', 'notes', 'follow_up_task_id', 'member_emails', 'created_by', 'updated_by', 'created_at', 'updated_at'])
+        && data.keys().hasOnly(['id', 'organization_id', 'investor_id', 'brand_id', 'opportunity_id', 'contact_id', 'phone', 'direction', 'outcome', 'occurred_at', 'duration_minutes', 'notes', 'follow_up_task_id', 'member_emails', 'created_by', 'updated_by', 'created_at', 'updated_at'])
         && isValidId(data.id)
+        && isValidOptionalOrgField(data)
         && isValidOptionalId(data.investor_id)
         && isValidOptionalId(data.brand_id)
         && (data.investor_id != null || data.brand_id != null)
@@ -364,8 +503,9 @@ service cloud.firestore {
 
     function isValidMeeting(data) {
       return data.keys().hasAll(['id', 'brand_id', 'investor_id', 'title', 'description', 'starts_at', 'location', 'status', 'assignee_id', 'member_emails', 'created_by', 'updated_by', 'created_at', 'updated_at'])
-        && data.keys().hasOnly(['id', 'brand_id', 'investor_id', 'title', 'description', 'starts_at', 'ends_at', 'location', 'status', 'area', 'assignee_id', 'google_event_id', 'google_calendar_email', 'member_emails', 'created_by', 'updated_by', 'created_at', 'updated_at'])
+        && data.keys().hasOnly(['id', 'organization_id', 'brand_id', 'investor_id', 'title', 'description', 'starts_at', 'ends_at', 'location', 'status', 'area', 'assignee_id', 'google_event_id', 'google_calendar_email', 'member_emails', 'created_by', 'updated_by', 'created_at', 'updated_at'])
         && isValidId(data.id)
+        && isValidOptionalOrgField(data)
         && isValidOptionalId(data.brand_id)
         && isValidOptionalId(data.investor_id)
         && data.title is string && data.title.size() >= 1 && data.title.size() <= 200
@@ -387,8 +527,9 @@ service cloud.firestore {
 
     function isValidTeamCalendar(data) {
       return data.keys().hasAll(['uid', 'email', 'display_name', 'busy_slots', 'window_start', 'window_end', 'synced_at', 'member_emails', 'created_at', 'updated_at'])
-        && data.keys().hasOnly(['uid', 'email', 'display_name', 'busy_slots', 'window_start', 'window_end', 'synced_at', 'member_emails', 'created_at', 'updated_at'])
+        && data.keys().hasOnly(['uid', 'organization_id', 'email', 'display_name', 'busy_slots', 'window_start', 'window_end', 'synced_at', 'member_emails', 'created_at', 'updated_at'])
         && isValidId(data.uid)
+        && isValidOptionalOrgField(data)
         && data.email is string && data.email.size() >= 5 && data.email.size() <= 200
         && data.display_name is string && data.display_name.size() >= 1 && data.display_name.size() <= 120
         && data.busy_slots is list
@@ -404,8 +545,9 @@ service cloud.firestore {
 
     function isValidAuditLog(data) {
       return data.keys().hasAll(['id', 'table_name', 'record_id', 'action', 'actor_id', 'actor_email', 'actor_name', 'before_data', 'after_data', 'member_emails', 'occurred_at', 'created_at', 'updated_at'])
-        && data.keys().hasOnly(['id', 'table_name', 'record_id', 'action', 'actor_id', 'actor_email', 'actor_name', 'before_data', 'after_data', 'member_emails', 'occurred_at', 'created_at', 'updated_at'])
+        && data.keys().hasOnly(['id', 'organization_id', 'table_name', 'record_id', 'action', 'actor_id', 'actor_email', 'actor_name', 'before_data', 'after_data', 'member_emails', 'occurred_at', 'created_at', 'updated_at'])
         && isValidId(data.id)
+        && isValidOptionalOrgField(data)
         && data.table_name is string && data.table_name.size() >= 1 && data.table_name.size() <= 64
         && isValidId(data.record_id)
         && data.action in ['INSERT', 'UPDATE', 'DELETE']
@@ -420,12 +562,370 @@ service cloud.firestore {
         && data.updated_at is timestamp;
     }
 
+    function canAccessDocResource(docData) {
+      return isRecordOrgAdmin(docData)
+        || docData.created_by == request.auth.uid
+        || docData.access_mode == 'workspace'
+        || (docData.access_mode == 'restricted' && request.auth.uid in docData.shared_with);
+    }
+
+    function canEditDocResource(docData) {
+      return isRecordOrgAdmin(docData)
+        || docData.created_by == request.auth.uid
+        || (canAccessDocResource(docData) && (docData.allow_team_edit == true || request.auth.uid in docData.edit_uids));
+    }
+
+    function canEditDocFolder(folderData) {
+      return isRecordOrgAdmin(folderData)
+        || folderData.created_by == request.auth.uid
+        || folderData.access_mode == 'workspace'
+        || (folderData.access_mode == 'restricted' && request.auth.uid in folderData.shared_with);
+    }
+
+    function isValidDocumentFolder(data) {
+      return data.keys().hasAll(['id', 'name', 'scope', 'access_mode', 'shared_with', 'archived', 'member_emails', 'created_by', 'updated_by', 'created_at', 'updated_at'])
+        && data.keys().hasOnly(['id', 'organization_id', 'name', 'parent_folder_id', 'scope', 'brand_id', 'investor_id', 'contact_id', 'project_name', 'access_mode', 'shared_with', 'archived', 'archived_at', 'archived_by', 'member_emails', 'created_by', 'updated_by', 'created_at', 'updated_at'])
+        && isValidId(data.id)
+        && isValidOptionalOrgField(data)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && (!('parent_folder_id' in data) || isValidOptionalId(data.parent_folder_id))
+        && data.scope in ['general', 'brand', 'investor', 'contact', 'project']
+        && (!('brand_id' in data) || isValidOptionalId(data.brand_id))
+        && (!('investor_id' in data) || isValidOptionalId(data.investor_id))
+        && (!('contact_id' in data) || isValidOptionalId(data.contact_id))
+        && (!('project_name' in data) || isValidOptionalString(data.project_name, 120))
+        && data.access_mode in ['workspace', 'restricted', 'private']
+        && data.shared_with is list && data.shared_with.size() <= 30 && (data.shared_with.size() == 0 || (data.shared_with[0] is string && data.shared_with[0].size() >= 1 && data.shared_with[0].size() <= 128))
+        && data.archived is bool
+        && (!('archived_at' in data) || isValidOptionalString(data.archived_at, 64))
+        && (!('archived_by' in data) || isValidOptionalId(data.archived_by))
+        && isValidMemberEmails(data.member_emails)
+        && isValidId(data.created_by)
+        && isValidId(data.updated_by)
+        && data.created_at is timestamp
+        && data.updated_at is timestamp;
+    }
+
+    function isValidDocument(data) {
+      return data.keys().hasAll(['id', 'title', 'category', 'file_name', 'mime_type', 'file_size', 'current_version', 'current_version_id', 'storage_provider', 'access_mode', 'allow_team_edit', 'shared_with', 'edit_uids', 'retention_policy', 'archived', 'download_count', 'member_emails', 'created_by', 'updated_by', 'created_at', 'updated_at'])
+        && data.keys().hasOnly(['id', 'organization_id', 'title', 'description', 'category', 'folder_id', 'brand_id', 'investor_id', 'contact_id', 'opportunity_id', 'conversation_id', 'project_name', 'tags', 'file_name', 'mime_type', 'file_size', 'current_version', 'current_version_id', 'storage_provider', 'checksum', 'access_mode', 'allow_team_edit', 'shared_with', 'edit_uids', 'retention_policy', 'archived', 'archived_at', 'archived_by', 'last_downloaded_by', 'last_downloaded_at', 'download_count', 'member_emails', 'created_by', 'updated_by', 'created_at', 'updated_at'])
+        && isValidId(data.id)
+        && isValidOptionalOrgField(data)
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 200
+        && (!('description' in data) || isValidOptionalString(data.description, 2000))
+        && data.category is string && data.category.size() >= 1 && data.category.size() <= 60
+        && (!('folder_id' in data) || isValidOptionalId(data.folder_id))
+        && (!('brand_id' in data) || isValidOptionalId(data.brand_id))
+        && (!('investor_id' in data) || isValidOptionalId(data.investor_id))
+        && (!('contact_id' in data) || isValidOptionalId(data.contact_id))
+        && (!('opportunity_id' in data) || isValidOptionalId(data.opportunity_id))
+        && (!('conversation_id' in data) || isValidOptionalId(data.conversation_id))
+        && (!('project_name' in data) || isValidOptionalString(data.project_name, 120))
+        && (!('tags' in data) || (data.tags is list && data.tags.size() <= 15 && (data.tags.size() == 0 || (data.tags[0] is string && data.tags[0].size() >= 1 && data.tags[0].size() <= 40))))
+        && data.file_name is string && data.file_name.size() >= 1 && data.file_name.size() <= 255
+        && data.mime_type is string && data.mime_type.size() >= 1 && data.mime_type.size() <= 120
+        && data.file_size is number && data.file_size >= 0 && data.file_size <= 50000000
+        && data.current_version is number && data.current_version >= 1 && data.current_version <= 9999
+        && isValidId(data.current_version_id)
+        && data.storage_provider in ['firebase_storage', 'firestore_chunks']
+        && (!('checksum' in data) || isValidOptionalString(data.checksum, 128))
+        && data.access_mode in ['workspace', 'restricted', 'private']
+        && data.allow_team_edit is bool
+        && data.shared_with is list && data.shared_with.size() <= 30 && (data.shared_with.size() == 0 || (data.shared_with[0] is string && data.shared_with[0].size() >= 1 && data.shared_with[0].size() <= 128))
+        && data.edit_uids is list && data.edit_uids.size() <= 30 && (data.edit_uids.size() == 0 || (data.edit_uids[0] is string && data.edit_uids[0].size() >= 1 && data.edit_uids[0].size() <= 128))
+        && data.retention_policy == 'manual'
+        && data.archived is bool
+        && (!('archived_at' in data) || isValidOptionalString(data.archived_at, 64))
+        && (!('archived_by' in data) || isValidOptionalId(data.archived_by))
+        && (!('last_downloaded_by' in data) || isValidOptionalId(data.last_downloaded_by))
+        && (!('last_downloaded_at' in data) || isValidOptionalString(data.last_downloaded_at, 64))
+        && data.download_count is number && data.download_count >= 0 && data.download_count <= 1000000
+        && isValidMemberEmails(data.member_emails)
+        && isValidId(data.created_by)
+        && isValidId(data.updated_by)
+        && data.created_at is timestamp
+        && data.updated_at is timestamp;
+    }
+
+    function isValidDocumentVersion(data) {
+      return data.keys().hasAll(['id', 'document_id', 'version_number', 'file_name', 'mime_type', 'file_size', 'storage_provider', 'chunk_count', 'uploaded_by', 'access_mode', 'shared_with', 'doc_owner_uid', 'member_emails', 'created_by', 'created_at', 'updated_at'])
+        && data.keys().hasOnly(['id', 'organization_id', 'document_id', 'version_number', 'file_name', 'mime_type', 'file_size', 'checksum', 'change_note', 'storage_provider', 'storage_path', 'storage_url', 'chunk_count', 'uploaded_by', 'access_mode', 'shared_with', 'doc_owner_uid', 'member_emails', 'created_by', 'created_at', 'updated_at'])
+        && isValidId(data.id)
+        && isValidOptionalOrgField(data)
+        && isValidId(data.document_id)
+        && data.version_number is number && data.version_number >= 1 && data.version_number <= 9999
+        && data.file_name is string && data.file_name.size() >= 1 && data.file_name.size() <= 255
+        && data.mime_type is string && data.mime_type.size() >= 1 && data.mime_type.size() <= 120
+        && data.file_size is number && data.file_size >= 0 && data.file_size <= 50000000
+        && (!('checksum' in data) || isValidOptionalString(data.checksum, 128))
+        && (!('change_note' in data) || isValidOptionalString(data.change_note, 500))
+        && data.storage_provider in ['firebase_storage', 'firestore_chunks']
+        && (!('storage_path' in data) || isValidOptionalString(data.storage_path, 500))
+        && (!('storage_url' in data) || data.storage_url == null || (data.storage_url is string && data.storage_url.size() <= 2000 && data.storage_url.matches('^https://.*')))
+        && data.chunk_count is number && data.chunk_count >= 0 && data.chunk_count <= 40
+        && isValidId(data.uploaded_by)
+        && data.access_mode in ['workspace', 'restricted', 'private']
+        && data.shared_with is list && data.shared_with.size() <= 30 && (data.shared_with.size() == 0 || (data.shared_with[0] is string && data.shared_with[0].size() >= 1 && data.shared_with[0].size() <= 128))
+        && isValidId(data.doc_owner_uid)
+        && isValidMemberEmails(data.member_emails)
+        && isValidId(data.created_by)
+        && data.created_at is timestamp
+        && data.updated_at is timestamp;
+    }
+
+    function isValidDocumentChunk(data) {
+      return data.keys().hasAll(['id', 'document_id', 'version_id', 'chunk_index', 'data', 'member_emails', 'created_by', 'created_at', 'updated_at'])
+        && data.keys().hasOnly(['id', 'organization_id', 'document_id', 'version_id', 'chunk_index', 'data', 'member_emails', 'created_by', 'created_at', 'updated_at'])
+        && isValidId(data.id)
+        && isValidOptionalOrgField(data)
+        && isValidId(data.document_id)
+        && isValidId(data.version_id)
+        && data.chunk_index is number && data.chunk_index >= 0 && data.chunk_index <= 40
+        && data.data is string && data.data.size() >= 1 && data.data.size() <= 700000
+        && isValidMemberEmails(data.member_emails)
+        && isValidId(data.created_by)
+        && data.created_at is timestamp
+        && data.updated_at is timestamp;
+    }
+
+    function isValidDocumentLog(data) {
+      return data.keys().hasAll(['id', 'document_id', 'action', 'actor_id', 'actor_email', 'actor_name', 'member_emails', 'occurred_at', 'created_at', 'updated_at'])
+        && data.keys().hasOnly(['id', 'organization_id', 'document_id', 'action', 'version_number', 'file_name', 'details', 'actor_id', 'actor_email', 'actor_name', 'member_emails', 'occurred_at', 'created_at', 'updated_at'])
+        && isValidId(data.id)
+        && isValidOptionalOrgField(data)
+        && isValidId(data.document_id)
+        && data.action in ['UPLOAD', 'NEW_VERSION', 'UPDATE', 'PERMISSIONS', 'DOWNLOAD', 'PREVIEW', 'RESTORE_VERSION', 'ARCHIVE', 'RESTORE_DOC', 'DELETE']
+        && (!('version_number' in data) || (data.version_number is number && data.version_number >= 1 && data.version_number <= 9999))
+        && (!('file_name' in data) || isValidOptionalString(data.file_name, 255))
+        && (!('details' in data) || isValidOptionalString(data.details, 500))
+        && isValidId(data.actor_id)
+        && data.actor_email is string && data.actor_email.size() <= 200
+        && data.actor_name is string && data.actor_name.size() <= 120
+        && isValidMemberEmails(data.member_emails)
+      && data.occurred_at is timestamp
+      && data.created_at is timestamp
+      && data.updated_at is timestamp;
+    }
+
+    function isValidAutomationTrigger(val) {
+      return val in [
+        'follow_up_reminder',
+        'unanswered_contact',
+        'upcoming_meeting',
+        'new_message',
+        'lead_assignment',
+        'opportunity_stage_change',
+        'overdue_task',
+        'inactive_contact'
+      ];
+    }
+
+    function isValidAutomationRule(data) {
+      return data.keys().hasAll(['id', 'name', 'description', 'trigger_type', 'enabled', 'entity_scope', 'delay_minutes', 'action_type', 'assignment_mode', 'task_title_template', 'task_priority', 'cooldown_hours', 'notify_toast', 'trigger_count', 'member_emails', 'created_by', 'updated_by', 'created_at', 'updated_at'])
+        && data.keys().hasOnly(['id', 'organization_id', 'name', 'description', 'trigger_type', 'enabled', 'entity_scope', 'delay_minutes', 'target_stage', 'target_channel', 'action_type', 'assignee_id', 'assignment_mode', 'task_title_template', 'task_priority', 'cooldown_hours', 'notify_toast', 'last_run_at', 'trigger_count', 'member_emails', 'created_by', 'updated_by', 'created_at', 'updated_at'])
+        && isValidId(data.id)
+        && isValidOptionalOrgField(data)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 160
+        && data.description is string && data.description.size() <= 500
+        && isValidAutomationTrigger(data.trigger_type)
+        && data.enabled is bool
+        && data.entity_scope in ['all', 'brands', 'investors', 'opportunities', 'conversations', 'tasks', 'meetings']
+        && data.delay_minutes is number && data.delay_minutes >= 0 && data.delay_minutes <= 525600
+        && (!('target_stage' in data) || isValidOptionalString(data.target_stage, 120))
+        && (!('target_channel' in data) || data.target_channel == null || data.target_channel in ['all', 'whatsapp', 'instagram', 'email'])
+        && data.action_type in ['notify_and_alert', 'create_task', 'assign_owner', 'notify_and_create_task']
+        && (!('assignee_id' in data) || isValidOptionalId(data.assignee_id))
+        && data.assignment_mode in ['fixed', 'round_robin', 'entity_owner']
+        && data.task_title_template is string && data.task_title_template.size() <= 200
+        && data.task_priority in ['Alta', 'Media', 'Baja']
+        && data.cooldown_hours is number && data.cooldown_hours >= 1 && data.cooldown_hours <= 720
+        && data.notify_toast is bool
+        && (!('last_run_at' in data) || isValidOptionalString(data.last_run_at, 64))
+        && data.trigger_count is number && data.trigger_count >= 0 && data.trigger_count <= 1000000
+        && isValidMemberEmails(data.member_emails)
+        && isValidId(data.created_by)
+        && isValidId(data.updated_by)
+        && data.created_at is timestamp
+        && data.updated_at is timestamp;
+    }
+
+    function isValidAutomationAlert(data) {
+      return data.keys().hasAll(['id', 'rule_id', 'rule_name', 'trigger_type', 'dedupe_key', 'title', 'message', 'severity', 'status', 'entity_kind', 'action_taken', 'triggered_at', 'member_emails', 'created_by', 'updated_by', 'created_at', 'updated_at'])
+        && data.keys().hasOnly(['id', 'organization_id', 'rule_id', 'rule_name', 'trigger_type', 'dedupe_key', 'title', 'message', 'severity', 'status', 'entity_kind', 'entity_id', 'brand_id', 'investor_id', 'opportunity_id', 'task_id', 'target_uid', 'action_taken', 'triggered_at', 'resolved_at', 'resolved_by', 'member_emails', 'created_by', 'updated_by', 'created_at', 'updated_at'])
+        && isValidId(data.id)
+        && isValidOptionalOrgField(data)
+        && isValidId(data.rule_id)
+        && data.rule_name is string && data.rule_name.size() >= 1 && data.rule_name.size() <= 160
+        && isValidAutomationTrigger(data.trigger_type)
+        && data.dedupe_key is string && data.dedupe_key.size() >= 1 && data.dedupe_key.size() <= 200
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 200
+        && data.message is string && data.message.size() >= 1 && data.message.size() <= 600
+        && data.severity in ['info', 'warning', 'urgent']
+        && data.status in ['active', 'acknowledged', 'resolved', 'dismissed']
+        && data.entity_kind in ['brand', 'investor', 'opportunity', 'conversation', 'task', 'meeting', 'system']
+        && (!('entity_id' in data) || isValidOptionalId(data.entity_id))
+        && (!('brand_id' in data) || isValidOptionalId(data.brand_id))
+        && (!('investor_id' in data) || isValidOptionalId(data.investor_id))
+        && (!('opportunity_id' in data) || isValidOptionalId(data.opportunity_id))
+        && (!('task_id' in data) || isValidOptionalId(data.task_id))
+        && (!('target_uid' in data) || isValidOptionalId(data.target_uid))
+        && data.action_taken is string && data.action_taken.size() <= 300
+        && data.triggered_at is string && data.triggered_at.size() >= 8 && data.triggered_at.size() <= 64
+        && (!('resolved_at' in data) || isValidOptionalString(data.resolved_at, 64))
+        && (!('resolved_by' in data) || isValidOptionalId(data.resolved_by))
+        && isValidMemberEmails(data.member_emails)
+        && isValidId(data.created_by)
+        && isValidId(data.updated_by)
+        && data.created_at is timestamp
+        && data.updated_at is timestamp;
+    }
+
+    function isValidBackupSchedule(data) {
+      return data.keys().hasAll(['id', 'enabled', 'frequency', 'hour_utc', 'include_attachments', 'include_documents', 'auto_download', 'retention_days', 'member_emails', 'created_by', 'updated_by', 'created_at', 'updated_at'])
+        && data.keys().hasOnly(['id', 'organization_id', 'enabled', 'frequency', 'hour_utc', 'day_of_week', 'day_of_month', 'include_attachments', 'include_documents', 'auto_download', 'retention_days', 'last_run_at', 'last_run_by', 'next_due_at', 'member_emails', 'created_by', 'updated_by', 'created_at', 'updated_at'])
+        && isValidId(data.id)
+        && isValidOptionalOrgField(data)
+        && data.enabled is bool
+        && data.frequency in ['daily', 'weekly', 'monthly']
+        && data.hour_utc is number && data.hour_utc >= 0 && data.hour_utc <= 23
+        && (!('day_of_week' in data) || data.day_of_week == null || (data.day_of_week is number && data.day_of_week >= 0 && data.day_of_week <= 6))
+        && (!('day_of_month' in data) || data.day_of_month == null || (data.day_of_month is number && data.day_of_month >= 1 && data.day_of_month <= 28))
+        && data.include_attachments is bool
+        && data.include_documents is bool
+        && data.auto_download is bool
+        && data.retention_days is number && data.retention_days >= 1 && data.retention_days <= 3650
+        && (!('last_run_at' in data) || isValidOptionalString(data.last_run_at, 64))
+        && (!('last_run_by' in data) || isValidOptionalString(data.last_run_by, 200))
+        && (!('next_due_at' in data) || isValidOptionalString(data.next_due_at, 64))
+        && isValidMemberEmails(data.member_emails)
+        && isValidId(data.created_by)
+        && isValidId(data.updated_by)
+        && data.created_at is timestamp
+        && data.updated_at is timestamp;
+    }
+
+    function isValidBackupRun(data) {
+      return data.keys().hasAll(['id', 'trigger_mode', 'format', 'scope_summary', 'total_records', 'file_size_bytes', 'checksum_sha256', 'collections_included', 'actor_id', 'actor_email', 'actor_name', 'member_emails', 'occurred_at', 'created_at', 'updated_at'])
+        && data.keys().hasOnly(['id', 'organization_id', 'trigger_mode', 'format', 'scope_summary', 'total_records', 'file_size_bytes', 'checksum_sha256', 'collections_included', 'actor_id', 'actor_email', 'actor_name', 'member_emails', 'occurred_at', 'created_at', 'updated_at'])
+        && isValidId(data.id)
+        && isValidOptionalOrgField(data)
+        && data.trigger_mode in ['manual', 'scheduled', 'api_export']
+        && data.format in ['zip', 'json']
+        && data.scope_summary is string && data.scope_summary.size() >= 1 && data.scope_summary.size() <= 300
+        && data.total_records is number && data.total_records >= 0 && data.total_records <= 10000000
+        && data.file_size_bytes is number && data.file_size_bytes >= 0 && data.file_size_bytes <= 2000000000
+        && data.checksum_sha256 is string && data.checksum_sha256.size() <= 128
+        && data.collections_included is list && data.collections_included.size() >= 1 && data.collections_included.size() <= 40
+        && data.collections_included[0] is string && data.collections_included[0].size() >= 1 && data.collections_included[0].size() <= 64
+        && isValidId(data.actor_id)
+        && data.actor_email is string && data.actor_email.size() <= 200
+        && data.actor_name is string && data.actor_name.size() <= 120
+        && isValidMemberEmails(data.member_emails)
+        && data.occurred_at is timestamp
+        && data.created_at is timestamp
+        && data.updated_at is timestamp;
+    }
+
     // --- Collection Rules ---
+
+    match /organizations/{orgId} {
+      allow get: if isValidId(orgId)
+        && isVerifiedUser()
+        && (isBootstrapAdmin() || userEmail() in existing().member_emails);
+      allow list: if isVerifiedUser()
+        && (isBootstrapAdmin() || userEmail() in resource.data.member_emails);
+      allow create: if isValidId(orgId)
+        && isVerifiedUser()
+        && isValidOrganization(incoming())
+        && incoming().id == orgId
+        && incoming().owner_uid == request.auth.uid
+        && incoming().owner_email == userEmail()
+        && incoming().updated_by == request.auth.uid
+        && userEmail() in incoming().member_emails
+        && hasValidCreateTimestamps();
+      allow update: if isValidId(orgId)
+        && isOrgAdmin(orgId)
+        && isValidOrganization(incoming())
+        && hasValidUpdateTimestamps()
+        && incoming().owner_uid == existing().owner_uid
+        && incoming().owner_email == existing().owner_email
+        && incoming().slug == existing().slug
+        && incoming().updated_by == request.auth.uid
+        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'sector', 'plan', 'status', 'timezone', 'max_users', 'member_emails', 'updated_by', 'updated_at']);
+      allow delete: if isValidId(orgId) && isBootstrapAdmin() && orgId != defaultOrgId();
+    }
+
+    match /memberships/{membershipId} {
+      allow get: if isValidId(membershipId)
+        && isVerifiedUser()
+        && (isBootstrapAdmin() || existing().email == userEmail() || userEmail() in existing().member_emails);
+      allow list: if isVerifiedUser()
+        && (isBootstrapAdmin() || resource.data.email == userEmail() || userEmail() in resource.data.member_emails);
+      allow create: if isValidId(membershipId)
+        && isVerifiedUser()
+        && isValidMembership(incoming())
+        && incoming().id == membershipId
+        && membershipId == (incoming().organization_id + '__' + incoming().email.lower().replace('[^a-z0-9]', '_'))
+        && incoming().invited_by == request.auth.uid
+        && incoming().created_at == request.time
+        && incoming().updated_at == request.time
+        && (
+          isBootstrapAdmin()
+          || (isOrgAdmin(incoming().organization_id) && incoming().role != 'owner')
+          || (
+            incoming().email == userEmail()
+            && incoming().role == 'owner'
+            && exists(/databases/$(database)/documents/organizations/$(incoming().organization_id))
+            && get(/databases/$(database)/documents/organizations/$(incoming().organization_id)).data.owner_uid == request.auth.uid
+          )
+          || (
+            incoming().organization_id == defaultOrgId()
+            && isAuthorizedUserDoc()
+            && incoming().email == userEmail()
+            && incoming().role == get(authDocPath()).data.role
+          )
+        );
+      allow update: if isValidId(membershipId)
+        && isVerifiedUser()
+        && isValidMembership(incoming())
+        && incoming().id == existing().id
+        && incoming().organization_id == existing().organization_id
+        && incoming().invited_by == existing().invited_by
+        && incoming().created_at == existing().created_at
+        && incoming().updated_at == request.time
+        && (
+          isBootstrapAdmin()
+          || (
+            isOrgAdmin(existing().organization_id)
+            && existing().role != 'owner'
+            && incoming().role != 'owner'
+            && incoming().email == existing().email
+            && incoming().diff(existing()).affectedKeys().hasOnly(['uid', 'display_name', 'role', 'active', 'member_emails', 'updated_at'])
+          )
+          || (
+            isOrgAdmin(existing().organization_id)
+            && incoming().email == existing().email
+            && incoming().role == existing().role
+            && incoming().active == existing().active
+            && incoming().diff(existing()).affectedKeys().hasOnly(['member_emails', 'updated_at'])
+          )
+          || (
+            existing().email == userEmail()
+            && incoming().email == existing().email
+            && incoming().role == existing().role
+            && incoming().active == existing().active
+            && incoming().diff(existing()).affectedKeys().hasOnly(['uid', 'display_name', 'member_emails', 'updated_at'])
+          )
+        );
+      allow delete: if isValidId(membershipId)
+        && isVerifiedUser()
+        && (isBootstrapAdmin() || (isOrgAdmin(existing().organization_id) && existing().role != 'owner'));
+    }
 
     match /authorized_users/{userKey} {
       allow get: if isValidId(userKey)
         && isVerifiedUser()
-        && (isBootstrapAdmin() || existing().email == userEmail() || isCrmMember());
+        && (isBootstrapAdmin() || existing().email == userEmail() || userEmail() in existing().visible_to);
       allow list: if isVerifiedUser()
         && (isBootstrapAdmin() || resource.data.email == userEmail() || userEmail() in resource.data.visible_to);
       allow create: if isValidId(userKey)
@@ -448,168 +948,184 @@ service cloud.firestore {
     }
 
     match /profiles/{uid} {
-      allow get: if isValidId(uid) && isVerifiedUser() && (uid == request.auth.uid || isCrmMember());
+      allow get: if isValidId(uid) && isVerifiedUser() && (uid == request.auth.uid || isBootstrapAdmin() || userEmail() in existing().member_emails || isCrmMember());
       allow list: if isVerifiedUser() && (isBootstrapAdmin() || resource.data.uid == request.auth.uid || userEmail() in resource.data.member_emails);
       allow create: if isValidId(uid)
-        && isCrmMember()
+        && isVerifiedUser()
         && uid == request.auth.uid
         && isValidProfile(incoming())
         && incoming().uid == request.auth.uid
         && incoming().email == userEmail()
         && (
           (isBootstrapAdmin() && incoming().role == 'admin')
-          || (!isBootstrapAdmin() && incoming().role == get(authDocPath()).data.role)
+          || (isAuthorizedUserDoc() && incoming().role == get(authDocPath()).data.role)
+          || (
+            isOrgActiveMember(docOrgId(incoming()))
+            && ((incoming().role == 'admin' && isOrgAdmin(docOrgId(incoming()))) || incoming().role == 'invitado')
+          )
         )
         && incoming().created_at == request.time
         && incoming().updated_at == request.time;
       allow update: if isValidId(uid)
-        && isCrmMember()
+        && isVerifiedUser()
         && isValidProfile(incoming())
         && incoming().uid == existing().uid
         && (incoming().email == existing().email || (uid == request.auth.uid && incoming().email == userEmail()))
         && incoming().created_at == existing().created_at
         && incoming().updated_at == request.time
         && (
-          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'display_name', 'role', 'default_area', 'whatsapp_number', 'instagram_handle', 'avatar_url', 'member_emails', 'updated_at']))
-          || (uid == request.auth.uid && incoming().role == existing().role && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'display_name', 'default_area', 'whatsapp_number', 'instagram_handle', 'avatar_url', 'member_emails', 'updated_at']))
+          (isRecordOrgAdmin(existing()) && incoming().diff(existing()).affectedKeys().hasOnly(['organization_id', 'email', 'display_name', 'role', 'default_area', 'whatsapp_number', 'instagram_handle', 'avatar_url', 'notification_prefs', 'member_emails', 'updated_at']))
+          || (uid == request.auth.uid && isAuthorizedInData(incoming()) && incoming().role == existing().role && incoming().diff(existing()).affectedKeys().hasOnly(['organization_id', 'email', 'display_name', 'default_area', 'whatsapp_number', 'instagram_handle', 'avatar_url', 'notification_prefs', 'member_emails', 'updated_at']))
         );
       allow delete: if false;
     }
 
     match /stages/{stageId} {
-      allow get: if isValidId(stageId) && isCrmMember();
+      allow get: if isValidId(stageId) && isAuthorizedInData(existing()) && (isBootstrapAdmin() || userEmail() in existing().member_emails);
       allow list: if isVerifiedUser() && (isBootstrapAdmin() || userEmail() in resource.data.member_emails);
       allow create: if isValidId(stageId)
-        && isCrmMember()
+        && isAuthorizedInData(incoming())
         && isValidStage(incoming())
         && incoming().id == stageId
         && hasValidCreateTimestamps();
       allow update: if isValidId(stageId)
-        && isCrmMember()
+        && isAuthorizedInData(existing())
+        && isValidOrgTransition()
         && isValidStage(incoming())
         && hasValidUpdateTimestamps()
         && incoming().kind == existing().kind
-        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'position', 'member_emails', 'updated_at']);
-      allow delete: if isValidId(stageId) && isCrmMember();
+        && incoming().diff(existing()).affectedKeys().hasOnly(['organization_id', 'name', 'position', 'member_emails', 'updated_at']);
+      allow delete: if isValidId(stageId) && canDeleteOwned(existing());
     }
 
     match /brands/{brandId} {
-      allow get: if isValidId(brandId) && isCrmMember();
+      allow get: if isValidId(brandId) && isAuthorizedInData(existing()) && (isBootstrapAdmin() || userEmail() in existing().member_emails);
       allow list: if isVerifiedUser() && (isBootstrapAdmin() || userEmail() in resource.data.member_emails);
       allow create: if isValidId(brandId)
-        && isCrmMember()
+        && isAuthorizedInData(incoming())
         && isValidBrand(incoming())
         && incoming().id == brandId
         && incoming().updated_by == request.auth.uid
         && hasValidCreateTimestamps();
       allow update: if isValidId(brandId)
-        && isCrmMember()
+        && isAuthorizedInData(existing())
+        && isValidOrgTransition()
         && isValidBrand(incoming())
         && hasValidUpdateTimestamps()
         && incoming().updated_by == request.auth.uid
-        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'sector', 'province', 'status', 'own_branches', 'franchises', 'first_contact', 'in_sales', 'details', 'member_emails', 'updated_by', 'updated_at']);
-      allow delete: if isValidId(brandId) && isCrmMember();
+        && incoming().diff(existing()).affectedKeys().hasOnly(['organization_id', 'name', 'sector', 'province', 'status', 'own_branches', 'franchises', 'first_contact', 'in_sales', 'details', 'member_emails', 'updated_by', 'updated_at']);
+      allow delete: if isValidId(brandId) && canDeleteOwned(existing());
     }
 
     match /investors/{investorId} {
-      allow get: if isValidId(investorId) && isCrmMember();
+      allow get: if isValidId(investorId) && isAuthorizedInData(existing()) && (isBootstrapAdmin() || userEmail() in existing().member_emails);
       allow list: if isVerifiedUser() && (isBootstrapAdmin() || userEmail() in resource.data.member_emails);
       allow create: if isValidId(investorId)
-        && isCrmMember()
+        && isAuthorizedInData(incoming())
         && isValidInvestor(incoming())
         && incoming().id == investorId
         && incoming().updated_by == request.auth.uid
         && hasValidCreateTimestamps();
       allow update: if isValidId(investorId)
-        && isCrmMember()
+        && isAuthorizedInData(existing())
+        && isValidOrgTransition()
         && isValidInvestor(incoming())
         && hasValidUpdateTimestamps()
         && incoming().updated_by == request.auth.uid
-        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'city', 'province', 'status', 'capital', 'advisor_id', 'details', 'member_emails', 'updated_by', 'updated_at']);
-      allow delete: if isValidId(investorId) && isCrmMember();
+        && incoming().diff(existing()).affectedKeys().hasOnly(['organization_id', 'name', 'city', 'province', 'status', 'capital', 'advisor_id', 'details', 'member_emails', 'updated_by', 'updated_at']);
+      allow delete: if isValidId(investorId) && canDeleteOwned(existing());
     }
 
     match /brand_investors/{linkId} {
-      allow get: if isValidId(linkId) && isCrmMember();
+      allow get: if isValidId(linkId) && isAuthorizedInData(existing()) && (isBootstrapAdmin() || userEmail() in existing().member_emails);
       allow list: if isVerifiedUser() && (isBootstrapAdmin() || userEmail() in resource.data.member_emails);
       allow create: if isValidId(linkId)
-        && isCrmMember()
+        && isAuthorizedInData(incoming())
         && isValidBrandInvestor(incoming())
         && incoming().id == linkId
         && exists(/databases/$(database)/documents/brands/$(incoming().brand_id))
         && exists(/databases/$(database)/documents/investors/$(incoming().investor_id))
+        && sameOrgAsDoc('brands', incoming().brand_id, docOrgId(incoming()))
+        && sameOrgAsDoc('investors', incoming().investor_id, docOrgId(incoming()))
         && hasValidCreateTimestamps();
       allow update: if isValidId(linkId)
-        && isCrmMember()
+        && isAuthorizedInData(existing())
+        && isValidOrgTransition()
         && isValidBrandInvestor(incoming())
         && hasValidUpdateTimestamps()
         && incoming().brand_id == existing().brand_id
         && incoming().investor_id == existing().investor_id
-        && incoming().diff(existing()).affectedKeys().hasOnly(['member_emails', 'updated_at']);
-      allow delete: if isValidId(linkId) && isCrmMember();
+        && incoming().diff(existing()).affectedKeys().hasOnly(['organization_id', 'member_emails', 'updated_at']);
+      allow delete: if isValidId(linkId) && canDeleteOwned(existing());
     }
 
     match /contacts/{contactId} {
-      allow get: if isValidId(contactId) && isCrmMember();
+      allow get: if isValidId(contactId) && isAuthorizedInData(existing()) && (isBootstrapAdmin() || userEmail() in existing().member_emails);
       allow list: if isVerifiedUser() && (isBootstrapAdmin() || userEmail() in resource.data.member_emails);
       allow create: if isValidId(contactId)
-        && isCrmMember()
+        && isAuthorizedInData(incoming())
         && isValidContact(incoming())
         && incoming().id == contactId
         && incoming().updated_by == request.auth.uid
         && (
-          (incoming().brand_id != null && exists(/databases/$(database)/documents/brands/$(incoming().brand_id)))
-          || (incoming().investor_id != null && exists(/databases/$(database)/documents/investors/$(incoming().investor_id)))
+          (incoming().brand_id != null && exists(/databases/$(database)/documents/brands/$(incoming().brand_id)) && sameOrgAsDoc('brands', incoming().brand_id, docOrgId(incoming())))
+          || (incoming().investor_id != null && exists(/databases/$(database)/documents/investors/$(incoming().investor_id)) && sameOrgAsDoc('investors', incoming().investor_id, docOrgId(incoming())))
         )
         && hasValidCreateTimestamps();
       allow update: if isValidId(contactId)
-        && isCrmMember()
+        && isAuthorizedInData(existing())
+        && isValidOrgTransition()
         && isValidContact(incoming())
         && hasValidUpdateTimestamps()
         && incoming().updated_by == request.auth.uid
         && incoming().brand_id == existing().brand_id
         && incoming().investor_id == existing().investor_id
-        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'position', 'email', 'phone', 'member_emails', 'updated_by', 'updated_at']);
-      allow delete: if isValidId(contactId) && isCrmMember();
+        && incoming().diff(existing()).affectedKeys().hasOnly(['organization_id', 'name', 'position', 'email', 'phone', 'member_emails', 'updated_by', 'updated_at']);
+      allow delete: if isValidId(contactId) && canDeleteOwned(existing());
     }
 
     match /conversations/{convId} {
-      allow get: if isValidId(convId) && isCrmMember();
+      allow get: if isValidId(convId) && isAuthorizedInData(existing()) && (isBootstrapAdmin() || userEmail() in existing().member_emails);
       allow list: if isVerifiedUser() && (isBootstrapAdmin() || userEmail() in resource.data.member_emails);
       allow create: if isValidId(convId)
-        && isCrmMember()
+        && isAuthorizedInData(incoming())
         && isValidConversation(incoming())
         && incoming().id == convId
         && (
-          (incoming().brand_id != null && exists(/databases/$(database)/documents/brands/$(incoming().brand_id)))
-          || (incoming().investor_id != null && exists(/databases/$(database)/documents/investors/$(incoming().investor_id)))
+          (incoming().brand_id != null && exists(/databases/$(database)/documents/brands/$(incoming().brand_id)) && sameOrgAsDoc('brands', incoming().brand_id, docOrgId(incoming())))
+          || (incoming().investor_id != null && exists(/databases/$(database)/documents/investors/$(incoming().investor_id)) && sameOrgAsDoc('investors', incoming().investor_id, docOrgId(incoming())))
         )
+        && (!('contact_id' in incoming()) || incoming().contact_id == null || exists(/databases/$(database)/documents/contacts/$(incoming().contact_id)))
         && hasValidCreateTimestamps();
       allow update: if isValidId(convId)
-        && isCrmMember()
+        && isAuthorizedInData(existing())
+        && isValidOrgTransition()
         && isValidConversation(incoming())
         && hasValidUpdateTimestamps()
         && incoming().brand_id == existing().brand_id
         && incoming().investor_id == existing().investor_id
         && incoming().channel == existing().channel
-        && incoming().diff(existing()).affectedKeys().hasOnly(['member_emails', 'updated_at']);
-      allow delete: if isValidId(convId) && isCrmMember();
+        && (!('contact_id' in incoming()) || incoming().contact_id == null || exists(/databases/$(database)/documents/contacts/$(incoming().contact_id)))
+        && incoming().diff(existing()).affectedKeys().hasOnly(['organization_id', 'contact_id', 'status', 'assignee_id', 'tags', 'shared_with', 'unread_count', 'read_by', 'last_message_at', 'last_message_preview', 'last_message_direction', 'last_replied_by', 'last_replied_at', 'external_account', 'updated_by', 'member_emails', 'updated_at']);
+      allow delete: if isValidId(convId) && canDeleteOwned(existing());
     }
 
     match /messages/{msgId} {
-      allow get: if isValidId(msgId) && isCrmMember();
+      allow get: if isValidId(msgId) && isAuthorizedInData(existing()) && (isBootstrapAdmin() || userEmail() in existing().member_emails);
       allow list: if isVerifiedUser() && (isBootstrapAdmin() || userEmail() in resource.data.member_emails);
       allow create: if isValidId(msgId)
-        && isCrmMember()
+        && isAuthorizedInData(incoming())
         && isValidMessage(incoming())
         && incoming().id == msgId
         && incoming().updated_by == request.auth.uid
         && exists(/databases/$(database)/documents/conversations/$(incoming().conversation_id))
-        && (incoming().brand_id == null || exists(/databases/$(database)/documents/brands/$(incoming().brand_id)))
-        && (incoming().investor_id == null || exists(/databases/$(database)/documents/investors/$(incoming().investor_id)))
+        && sameOrgAsDoc('conversations', incoming().conversation_id, docOrgId(incoming()))
+        && (incoming().brand_id == null || (exists(/databases/$(database)/documents/brands/$(incoming().brand_id)) && sameOrgAsDoc('brands', incoming().brand_id, docOrgId(incoming()))))
+        && (incoming().investor_id == null || (exists(/databases/$(database)/documents/investors/$(incoming().investor_id)) && sameOrgAsDoc('investors', incoming().investor_id, docOrgId(incoming()))))
         && hasValidCreateTimestamps();
       allow update: if isValidId(msgId)
-        && isCrmMember()
+        && isAuthorizedInData(existing())
+        && isValidOrgTransition()
         && isValidMessage(incoming())
         && hasValidUpdateTimestamps()
         && incoming().updated_by == request.auth.uid
@@ -617,152 +1133,164 @@ service cloud.firestore {
         && incoming().channel == existing().channel
         && (incoming().brand_id == null || exists(/databases/$(database)/documents/brands/$(incoming().brand_id)))
         && (incoming().investor_id == null || exists(/databases/$(database)/documents/investors/$(incoming().investor_id)))
-        && incoming().diff(existing()).affectedKeys().hasOnly(['brand_id', 'investor_id', 'contact_id', 'direction', 'subject', 'content', 'occurred_at', 'attachment_name', 'message_type', 'attachment_count', 'area', 'sender_account', 'member_emails', 'updated_by', 'updated_at']);
-      allow delete: if isValidId(msgId) && isCrmMember();
+        && incoming().diff(existing()).affectedKeys().hasOnly(['organization_id', 'brand_id', 'investor_id', 'contact_id', 'direction', 'subject', 'content', 'occurred_at', 'attachment_name', 'message_type', 'attachment_count', 'area', 'sender_account', 'delivery_status', 'delivery_error', 'template_name', 'member_emails', 'updated_by', 'updated_at']);
+      allow delete: if isValidId(msgId) && canDeleteOwned(existing());
     }
 
     match /message_attachments/{attachmentId} {
-      allow get: if isValidId(attachmentId) && isCrmMember();
+      allow get: if isValidId(attachmentId) && isAuthorizedInData(existing()) && (isBootstrapAdmin() || userEmail() in existing().member_emails);
       allow list: if isVerifiedUser() && (isBootstrapAdmin() || userEmail() in resource.data.member_emails);
       allow create: if isValidId(attachmentId)
-        && isCrmMember()
+        && isAuthorizedInData(incoming())
         && isValidMessageAttachment(incoming())
         && incoming().id == attachmentId
         && exists(/databases/$(database)/documents/messages/$(incoming().message_id))
+        && sameOrgAsDoc('messages', incoming().message_id, docOrgId(incoming()))
         && hasValidCreateTimestamps();
       allow update: if isValidId(attachmentId)
-        && isCrmMember()
+        && isAuthorizedInData(existing())
+        && isValidOrgTransition()
         && isValidMessageAttachment(incoming())
         && hasValidUpdateTimestamps()
         && incoming().message_id == existing().message_id
         && incoming().channel == existing().channel
-        && incoming().diff(existing()).affectedKeys().hasOnly(['brand_id', 'investor_id', 'member_emails', 'updated_at']);
-      allow delete: if isValidId(attachmentId) && isCrmMember();
+        && incoming().diff(existing()).affectedKeys().hasOnly(['organization_id', 'brand_id', 'investor_id', 'member_emails', 'updated_at']);
+      allow delete: if isValidId(attachmentId) && canDeleteOwned(existing());
     }
 
     match /notes/{noteId} {
-      allow get: if isValidId(noteId) && isCrmMember();
+      allow get: if isValidId(noteId) && isAuthorizedInData(existing()) && (isBootstrapAdmin() || userEmail() in existing().member_emails);
       allow list: if isVerifiedUser() && (isBootstrapAdmin() || userEmail() in resource.data.member_emails);
       allow create: if isValidId(noteId)
-        && isCrmMember()
+        && isAuthorizedInData(incoming())
         && isValidNote(incoming())
         && incoming().id == noteId
         && incoming().updated_by == request.auth.uid
         && (
-          (incoming().brand_id != null && exists(/databases/$(database)/documents/brands/$(incoming().brand_id)))
-          || (incoming().investor_id != null && exists(/databases/$(database)/documents/investors/$(incoming().investor_id)))
+          (incoming().brand_id != null && exists(/databases/$(database)/documents/brands/$(incoming().brand_id)) && sameOrgAsDoc('brands', incoming().brand_id, docOrgId(incoming())))
+          || (incoming().investor_id != null && exists(/databases/$(database)/documents/investors/$(incoming().investor_id)) && sameOrgAsDoc('investors', incoming().investor_id, docOrgId(incoming())))
         )
+        && (!('conversation_id' in incoming()) || incoming().conversation_id == null || exists(/databases/$(database)/documents/conversations/$(incoming().conversation_id)))
         && (incoming().parent_id == null || exists(/databases/$(database)/documents/notes/$(incoming().parent_id)))
         && hasValidCreateTimestamps();
       allow update: if isValidId(noteId)
-        && isCrmMember()
+        && isAuthorizedInData(existing())
+        && isValidOrgTransition()
         && isValidNote(incoming())
         && hasValidUpdateTimestamps()
         && incoming().updated_by == request.auth.uid
         && incoming().brand_id == existing().brand_id
         && incoming().investor_id == existing().investor_id
+        && ((!('conversation_id' in incoming()) && !('conversation_id' in existing())) || (('conversation_id' in incoming()) && ('conversation_id' in existing()) && incoming().conversation_id == existing().conversation_id))
         && incoming().parent_id == existing().parent_id
-        && incoming().diff(existing()).affectedKeys().hasOnly(['content', 'member_emails', 'updated_by', 'updated_at']);
-      allow delete: if isValidId(noteId) && isCrmMember();
+        && incoming().diff(existing()).affectedKeys().hasOnly(['organization_id', 'content', 'member_emails', 'updated_by', 'updated_at']);
+      allow delete: if isValidId(noteId) && canDeleteOwned(existing());
     }
 
     match /tasks/{taskId} {
-      allow get: if isValidId(taskId) && isCrmMember();
+      allow get: if isValidId(taskId) && isAuthorizedInData(existing()) && (isBootstrapAdmin() || userEmail() in existing().member_emails);
       allow list: if isVerifiedUser() && (isBootstrapAdmin() || userEmail() in resource.data.member_emails);
       allow create: if isValidId(taskId)
-        && isCrmMember()
+        && isAuthorizedInData(incoming())
         && isValidTask(incoming())
         && incoming().id == taskId
         && incoming().updated_by == request.auth.uid
-        && (incoming().brand_id == null || exists(/databases/$(database)/documents/brands/$(incoming().brand_id)))
-        && (incoming().investor_id == null || exists(/databases/$(database)/documents/investors/$(incoming().investor_id)))
+        && (incoming().brand_id == null || (exists(/databases/$(database)/documents/brands/$(incoming().brand_id)) && sameOrgAsDoc('brands', incoming().brand_id, docOrgId(incoming()))))
+        && (incoming().investor_id == null || (exists(/databases/$(database)/documents/investors/$(incoming().investor_id)) && sameOrgAsDoc('investors', incoming().investor_id, docOrgId(incoming()))))
         && (!('opportunity_id' in incoming()) || incoming().opportunity_id == null || exists(/databases/$(database)/documents/opportunities/$(incoming().opportunity_id)))
         && hasValidCreateTimestamps();
       allow update: if isValidId(taskId)
-        && isCrmMember()
+        && isAuthorizedInData(existing())
+        && isValidOrgTransition()
         && isValidTask(incoming())
         && hasValidUpdateTimestamps()
         && incoming().updated_by == request.auth.uid
         && (incoming().brand_id == null || exists(/databases/$(database)/documents/brands/$(incoming().brand_id)))
         && (incoming().investor_id == null || exists(/databases/$(database)/documents/investors/$(incoming().investor_id)))
         && (!('opportunity_id' in incoming()) || incoming().opportunity_id == null || exists(/databases/$(database)/documents/opportunities/$(incoming().opportunity_id)))
-        && incoming().diff(existing()).affectedKeys().hasOnly(['brand_id', 'investor_id', 'title', 'description', 'due_at', 'remind_at', 'priority', 'status', 'task_type', 'opportunity_id', 'outcome', 'completed_at', 'assignee_id', 'member_emails', 'updated_by', 'updated_at']);
-      allow delete: if isValidId(taskId) && isCrmMember();
+        && incoming().diff(existing()).affectedKeys().hasOnly(['organization_id', 'brand_id', 'investor_id', 'title', 'description', 'due_at', 'remind_at', 'priority', 'status', 'task_type', 'opportunity_id', 'outcome', 'completed_at', 'assignee_id', 'member_emails', 'updated_by', 'updated_at']);
+      allow delete: if isValidId(taskId)
+        && (canDeleteOwned(existing()) || (isAuthorizedInData(existing()) && isWorkspaceMember(existing()) && existing().assignee_id == request.auth.uid));
     }
 
     match /opportunities/{opportunityId} {
-      allow get: if isValidId(opportunityId) && isCrmMember();
+      allow get: if isValidId(opportunityId) && isAuthorizedInData(existing()) && (isBootstrapAdmin() || userEmail() in existing().member_emails);
       allow list: if isVerifiedUser() && (isBootstrapAdmin() || userEmail() in resource.data.member_emails);
       allow create: if isValidId(opportunityId)
-        && isCrmMember()
+        && isAuthorizedInData(incoming())
         && isValidOpportunity(incoming())
         && incoming().id == opportunityId
         && incoming().updated_by == request.auth.uid
         && exists(/databases/$(database)/documents/investors/$(incoming().investor_id))
-        && (incoming().brand_id == null || exists(/databases/$(database)/documents/brands/$(incoming().brand_id)))
+        && sameOrgAsDoc('investors', incoming().investor_id, docOrgId(incoming()))
+        && (incoming().brand_id == null || (exists(/databases/$(database)/documents/brands/$(incoming().brand_id)) && sameOrgAsDoc('brands', incoming().brand_id, docOrgId(incoming()))))
         && hasValidCreateTimestamps();
       allow update: if isValidId(opportunityId)
-        && isCrmMember()
+        && isAuthorizedInData(existing())
+        && isValidOrgTransition()
         && isValidOpportunity(incoming())
         && hasValidUpdateTimestamps()
         && incoming().updated_by == request.auth.uid
         && incoming().investor_id == existing().investor_id
         && (incoming().brand_id == null || exists(/databases/$(database)/documents/brands/$(incoming().brand_id)))
-        && incoming().diff(existing()).affectedKeys().hasOnly(['brand_id', 'franchise_name', 'title', 'estimated_investment', 'franchise_fee', 'stage', 'outcome_status', 'probability', 'expected_close_date', 'next_action', 'observations', 'owner_id', 'member_emails', 'updated_by', 'updated_at']);
-      allow delete: if isValidId(opportunityId) && isCrmMember();
+        && incoming().diff(existing()).affectedKeys().hasOnly(['organization_id', 'brand_id', 'franchise_name', 'title', 'estimated_investment', 'franchise_fee', 'stage', 'outcome_status', 'probability', 'expected_close_date', 'next_action', 'observations', 'owner_id', 'member_emails', 'updated_by', 'updated_at']);
+      allow delete: if isValidId(opportunityId)
+        && (canDeleteOwned(existing()) || (isAuthorizedInData(existing()) && isWorkspaceMember(existing()) && existing().owner_id == request.auth.uid));
     }
 
     match /calls/{callId} {
-      allow get: if isValidId(callId) && isCrmMember();
+      allow get: if isValidId(callId) && isAuthorizedInData(existing()) && (isBootstrapAdmin() || userEmail() in existing().member_emails);
       allow list: if isVerifiedUser() && (isBootstrapAdmin() || userEmail() in resource.data.member_emails);
       allow create: if isValidId(callId)
-        && isCrmMember()
+        && isAuthorizedInData(incoming())
         && isValidCall(incoming())
         && incoming().id == callId
         && incoming().updated_by == request.auth.uid
-        && (incoming().investor_id == null || exists(/databases/$(database)/documents/investors/$(incoming().investor_id)))
-        && (incoming().brand_id == null || exists(/databases/$(database)/documents/brands/$(incoming().brand_id)))
+        && (incoming().investor_id == null || (exists(/databases/$(database)/documents/investors/$(incoming().investor_id)) && sameOrgAsDoc('investors', incoming().investor_id, docOrgId(incoming()))))
+        && (incoming().brand_id == null || (exists(/databases/$(database)/documents/brands/$(incoming().brand_id)) && sameOrgAsDoc('brands', incoming().brand_id, docOrgId(incoming()))))
         && (incoming().opportunity_id == null || exists(/databases/$(database)/documents/opportunities/$(incoming().opportunity_id)))
         && hasValidCreateTimestamps();
       allow update: if isValidId(callId)
-        && isCrmMember()
+        && isAuthorizedInData(existing())
+        && isValidOrgTransition()
         && isValidCall(incoming())
         && hasValidUpdateTimestamps()
         && incoming().updated_by == request.auth.uid
         && incoming().investor_id == existing().investor_id
         && incoming().brand_id == existing().brand_id
         && (incoming().opportunity_id == null || exists(/databases/$(database)/documents/opportunities/$(incoming().opportunity_id)))
-        && incoming().diff(existing()).affectedKeys().hasOnly(['opportunity_id', 'contact_id', 'phone', 'direction', 'outcome', 'occurred_at', 'duration_minutes', 'notes', 'follow_up_task_id', 'member_emails', 'updated_by', 'updated_at']);
-      allow delete: if isValidId(callId) && isCrmMember();
+        && incoming().diff(existing()).affectedKeys().hasOnly(['organization_id', 'opportunity_id', 'contact_id', 'phone', 'direction', 'outcome', 'occurred_at', 'duration_minutes', 'notes', 'follow_up_task_id', 'member_emails', 'updated_by', 'updated_at']);
+      allow delete: if isValidId(callId) && canDeleteOwned(existing());
     }
 
     match /meetings/{meetingId} {
-      allow get: if isValidId(meetingId) && isCrmMember();
+      allow get: if isValidId(meetingId) && isAuthorizedInData(existing()) && (isBootstrapAdmin() || userEmail() in existing().member_emails);
       allow list: if isVerifiedUser() && (isBootstrapAdmin() || userEmail() in resource.data.member_emails);
       allow create: if isValidId(meetingId)
-        && isCrmMember()
+        && isAuthorizedInData(incoming())
         && isValidMeeting(incoming())
         && incoming().id == meetingId
         && incoming().updated_by == request.auth.uid
-        && (incoming().brand_id == null || exists(/databases/$(database)/documents/brands/$(incoming().brand_id)))
-        && (incoming().investor_id == null || exists(/databases/$(database)/documents/investors/$(incoming().investor_id)))
+        && (incoming().brand_id == null || (exists(/databases/$(database)/documents/brands/$(incoming().brand_id)) && sameOrgAsDoc('brands', incoming().brand_id, docOrgId(incoming()))))
+        && (incoming().investor_id == null || (exists(/databases/$(database)/documents/investors/$(incoming().investor_id)) && sameOrgAsDoc('investors', incoming().investor_id, docOrgId(incoming()))))
         && hasValidCreateTimestamps();
       allow update: if isValidId(meetingId)
-        && isCrmMember()
+        && isAuthorizedInData(existing())
+        && isValidOrgTransition()
         && isValidMeeting(incoming())
         && hasValidUpdateTimestamps()
         && incoming().updated_by == request.auth.uid
         && (incoming().brand_id == null || exists(/databases/$(database)/documents/brands/$(incoming().brand_id)))
         && (incoming().investor_id == null || exists(/databases/$(database)/documents/investors/$(incoming().investor_id)))
-        && incoming().diff(existing()).affectedKeys().hasOnly(['brand_id', 'investor_id', 'title', 'description', 'starts_at', 'ends_at', 'location', 'status', 'area', 'assignee_id', 'google_event_id', 'google_calendar_email', 'member_emails', 'updated_by', 'updated_at']);
-      allow delete: if isValidId(meetingId) && isCrmMember();
+        && incoming().diff(existing()).affectedKeys().hasOnly(['organization_id', 'brand_id', 'investor_id', 'title', 'description', 'starts_at', 'ends_at', 'location', 'status', 'area', 'assignee_id', 'google_event_id', 'google_calendar_email', 'member_emails', 'updated_by', 'updated_at']);
+      allow delete: if isValidId(meetingId) && canDeleteOwned(existing());
     }
 
     match /team_calendars/{uid} {
-      allow get: if isValidId(uid) && isCrmMember();
+      allow get: if isValidId(uid) && isAuthorizedInData(existing()) && (isBootstrapAdmin() || userEmail() in existing().member_emails);
       allow list: if isVerifiedUser() && (isBootstrapAdmin() || userEmail() in resource.data.member_emails);
       allow create: if isValidId(uid)
-        && isCrmMember()
+        && isAuthorizedInData(incoming())
         && uid == request.auth.uid
         && isValidTeamCalendar(incoming())
         && incoming().uid == request.auth.uid
@@ -770,26 +1298,265 @@ service cloud.firestore {
         && incoming().created_at == request.time
         && incoming().updated_at == request.time;
       allow update: if isValidId(uid)
-        && isCrmMember()
+        && isAuthorizedInData(existing())
+        && isAuthorizedInData(incoming())
         && isValidTeamCalendar(incoming())
         && incoming().uid == existing().uid
         && (incoming().email == existing().email || (uid == request.auth.uid && incoming().email == userEmail()))
         && incoming().created_at == existing().created_at
         && incoming().updated_at == request.time
         && (
-          (uid == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'display_name', 'busy_slots', 'window_start', 'window_end', 'synced_at', 'member_emails', 'updated_at']))
-          || (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['member_emails', 'updated_at']))
+          (uid == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly(['organization_id', 'email', 'display_name', 'busy_slots', 'window_start', 'window_end', 'synced_at', 'member_emails', 'updated_at']))
+          || (isRecordOrgAdmin(existing()) && incoming().diff(existing()).affectedKeys().hasOnly(['organization_id', 'member_emails', 'updated_at']))
         );
       allow delete: if false;
     }
 
     match /audit_logs/{logId} {
-      allow get: if isValidId(logId) && isCrmMember();
+      allow get: if isValidId(logId) && isAuthorizedInData(existing()) && (isBootstrapAdmin() || userEmail() in existing().member_emails);
       allow list: if isVerifiedUser() && (isBootstrapAdmin() || userEmail() in resource.data.member_emails);
       allow create: if isValidId(logId)
-        && isCrmMember()
+        && isAuthorizedInData(incoming())
         && isValidAuditLog(incoming())
         && incoming().id == logId
+        && incoming().actor_id == request.auth.uid
+        && incoming().occurred_at == request.time
+        && incoming().created_at == request.time
+        && incoming().updated_at == request.time;
+      allow update: if false;
+      allow delete: if false;
+    }
+
+    match /document_folders/{folderId} {
+      allow get: if isValidId(folderId) && isAuthorizedInData(existing()) && canAccessDocResource(existing());
+      allow list: if isVerifiedUser()
+        && (
+          isBootstrapAdmin()
+          || userEmail() in resource.data.member_emails
+        );
+      allow create: if isValidId(folderId)
+        && isAuthorizedInData(incoming())
+        && isValidDocumentFolder(incoming())
+        && incoming().id == folderId
+        && incoming().updated_by == request.auth.uid
+        && (!('parent_folder_id' in incoming()) || incoming().parent_folder_id == null || exists(/databases/$(database)/documents/document_folders/$(incoming().parent_folder_id)))
+        && (!('brand_id' in incoming()) || incoming().brand_id == null || (exists(/databases/$(database)/documents/brands/$(incoming().brand_id)) && sameOrgAsDoc('brands', incoming().brand_id, docOrgId(incoming()))))
+        && (!('investor_id' in incoming()) || incoming().investor_id == null || (exists(/databases/$(database)/documents/investors/$(incoming().investor_id)) && sameOrgAsDoc('investors', incoming().investor_id, docOrgId(incoming()))))
+        && (!('contact_id' in incoming()) || incoming().contact_id == null || exists(/databases/$(database)/documents/contacts/$(incoming().contact_id)))
+        && hasValidCreateTimestamps();
+      allow update: if isValidId(folderId)
+        && isAuthorizedInData(existing())
+        && isValidOrgTransition()
+        && canEditDocFolder(existing())
+        && isValidDocumentFolder(incoming())
+        && hasValidUpdateTimestamps()
+        && incoming().updated_by == request.auth.uid
+        && (!('parent_folder_id' in incoming()) || incoming().parent_folder_id == null || exists(/databases/$(database)/documents/document_folders/$(incoming().parent_folder_id)))
+        && (!('brand_id' in incoming()) || incoming().brand_id == null || exists(/databases/$(database)/documents/brands/$(incoming().brand_id)))
+        && (!('investor_id' in incoming()) || incoming().investor_id == null || exists(/databases/$(database)/documents/investors/$(incoming().investor_id)))
+        && (!('contact_id' in incoming()) || incoming().contact_id == null || exists(/databases/$(database)/documents/contacts/$(incoming().contact_id)))
+        && incoming().diff(existing()).affectedKeys().hasOnly(['organization_id', 'name', 'parent_folder_id', 'scope', 'brand_id', 'investor_id', 'contact_id', 'project_name', 'access_mode', 'shared_with', 'archived', 'archived_at', 'archived_by', 'member_emails', 'updated_by', 'updated_at']);
+      allow delete: if isValidId(folderId) && isAuthorizedInData(existing()) && (isRecordOrgAdmin(existing()) || existing().created_by == request.auth.uid);
+    }
+
+    match /documents/{docId} {
+      allow get: if isValidId(docId) && isAuthorizedInData(existing()) && canAccessDocResource(existing());
+      allow list: if isVerifiedUser()
+        && (
+          isBootstrapAdmin()
+          || userEmail() in resource.data.member_emails
+        );
+      allow create: if isValidId(docId)
+        && isAuthorizedInData(incoming())
+        && isValidDocument(incoming())
+        && incoming().id == docId
+        && incoming().updated_by == request.auth.uid
+        && (!('folder_id' in incoming()) || incoming().folder_id == null || exists(/databases/$(database)/documents/document_folders/$(incoming().folder_id)))
+        && (!('brand_id' in incoming()) || incoming().brand_id == null || (exists(/databases/$(database)/documents/brands/$(incoming().brand_id)) && sameOrgAsDoc('brands', incoming().brand_id, docOrgId(incoming()))))
+        && (!('investor_id' in incoming()) || incoming().investor_id == null || (exists(/databases/$(database)/documents/investors/$(incoming().investor_id)) && sameOrgAsDoc('investors', incoming().investor_id, docOrgId(incoming()))))
+        && (!('contact_id' in incoming()) || incoming().contact_id == null || exists(/databases/$(database)/documents/contacts/$(incoming().contact_id)))
+        && (!('opportunity_id' in incoming()) || incoming().opportunity_id == null || exists(/databases/$(database)/documents/opportunities/$(incoming().opportunity_id)))
+        && (!('conversation_id' in incoming()) || incoming().conversation_id == null || exists(/databases/$(database)/documents/conversations/$(incoming().conversation_id)))
+        && hasValidCreateTimestamps();
+      allow update: if isValidId(docId)
+        && isAuthorizedInData(existing())
+        && isValidOrgTransition()
+        && isValidDocument(incoming())
+        && hasValidUpdateTimestamps()
+        && (
+          (
+            canAccessDocResource(existing())
+            && incoming().diff(existing()).affectedKeys().hasOnly(['last_downloaded_by', 'last_downloaded_at', 'download_count', 'updated_at'])
+            && incoming().last_downloaded_by == request.auth.uid
+          )
+          || (
+            canEditDocResource(existing())
+            && incoming().updated_by == request.auth.uid
+            && (!('folder_id' in incoming()) || incoming().folder_id == null || exists(/databases/$(database)/documents/document_folders/$(incoming().folder_id)))
+            && (!('brand_id' in incoming()) || incoming().brand_id == null || exists(/databases/$(database)/documents/brands/$(incoming().brand_id)))
+            && (!('investor_id' in incoming()) || incoming().investor_id == null || exists(/databases/$(database)/documents/investors/$(incoming().investor_id)))
+            && (!('contact_id' in incoming()) || incoming().contact_id == null || exists(/databases/$(database)/documents/contacts/$(incoming().contact_id)))
+            && (!('opportunity_id' in incoming()) || incoming().opportunity_id == null || exists(/databases/$(database)/documents/opportunities/$(incoming().opportunity_id)))
+            && (!('conversation_id' in incoming()) || incoming().conversation_id == null || exists(/databases/$(database)/documents/conversations/$(incoming().conversation_id)))
+            && (
+              (
+                (isRecordOrgAdmin(existing()) || existing().created_by == request.auth.uid)
+                && incoming().diff(existing()).affectedKeys().hasOnly(['organization_id', 'title', 'description', 'category', 'folder_id', 'brand_id', 'investor_id', 'contact_id', 'opportunity_id', 'conversation_id', 'project_name', 'tags', 'file_name', 'mime_type', 'file_size', 'current_version', 'current_version_id', 'storage_provider', 'checksum', 'access_mode', 'allow_team_edit', 'shared_with', 'edit_uids', 'archived', 'archived_at', 'archived_by', 'member_emails', 'updated_by', 'updated_at'])
+              )
+              || (
+                incoming().diff(existing()).affectedKeys().hasOnly(['organization_id', 'title', 'description', 'category', 'folder_id', 'brand_id', 'investor_id', 'contact_id', 'opportunity_id', 'conversation_id', 'project_name', 'tags', 'file_name', 'mime_type', 'file_size', 'current_version', 'current_version_id', 'storage_provider', 'checksum', 'archived', 'archived_at', 'archived_by', 'updated_by', 'updated_at'])
+              )
+            )
+          )
+        );
+      allow delete: if isValidId(docId) && isAuthorizedInData(existing()) && (isRecordOrgAdmin(existing()) || existing().created_by == request.auth.uid);
+    }
+
+    match /document_versions/{versionId} {
+      allow get: if isValidId(versionId) && isAuthorizedInData(existing()) && exists(/databases/$(database)/documents/documents/$(existing().document_id)) && canAccessDocResource(get(/databases/$(database)/documents/documents/$(existing().document_id)).data);
+      allow list: if isVerifiedUser()
+        && (
+          isBootstrapAdmin()
+          || userEmail() in resource.data.member_emails
+        );
+      allow create: if isValidId(versionId)
+        && isAuthorizedInData(incoming())
+        && isValidDocumentVersion(incoming())
+        && incoming().id == versionId
+        && incoming().uploaded_by == request.auth.uid
+        && hasValidCreateTimestamps()
+        && (
+          (exists(/databases/$(database)/documents/documents/$(incoming().document_id)) && sameOrgAsDoc('documents', incoming().document_id, docOrgId(incoming())) && canEditDocResource(get(/databases/$(database)/documents/documents/$(incoming().document_id)).data))
+          || (existsAfter(/databases/$(database)/documents/documents/$(incoming().document_id)) && incoming().doc_owner_uid == request.auth.uid)
+        );
+      allow update: if isValidId(versionId)
+        && isAuthorizedInData(existing())
+        && isValidOrgTransition()
+        && isValidDocumentVersion(incoming())
+        && hasValidUpdateTimestamps()
+        && incoming().document_id == existing().document_id
+        && incoming().version_number == existing().version_number
+        && incoming().doc_owner_uid == existing().doc_owner_uid
+        && (isRecordOrgAdmin(existing()) || existing().doc_owner_uid == request.auth.uid || existing().created_by == request.auth.uid)
+        && incoming().diff(existing()).affectedKeys().hasOnly(['organization_id', 'access_mode', 'shared_with', 'storage_url', 'member_emails', 'updated_at']);
+      allow delete: if isValidId(versionId) && isAuthorizedInData(existing()) && (isRecordOrgAdmin(existing()) || existing().doc_owner_uid == request.auth.uid);
+    }
+
+    match /document_chunks/{chunkId} {
+      allow get: if isValidId(chunkId) && isAuthorizedInData(existing()) && exists(/databases/$(database)/documents/documents/$(existing().document_id)) && canAccessDocResource(get(/databases/$(database)/documents/documents/$(existing().document_id)).data);
+      allow list: if isVerifiedUser() && (isBootstrapAdmin() || userEmail() in resource.data.member_emails);
+      allow create: if isValidId(chunkId)
+        && isAuthorizedInData(incoming())
+        && isValidDocumentChunk(incoming())
+        && incoming().id == chunkId
+        && hasValidCreateTimestamps()
+        && (
+          (exists(/databases/$(database)/documents/documents/$(incoming().document_id)) && sameOrgAsDoc('documents', incoming().document_id, docOrgId(incoming())) && canEditDocResource(get(/databases/$(database)/documents/documents/$(incoming().document_id)).data))
+          || existsAfter(/databases/$(database)/documents/documents/$(incoming().document_id))
+        );
+      allow update: if isValidId(chunkId)
+        && isRecordOrgAdmin(existing())
+        && isValidOrgTransition()
+        && isValidDocumentChunk(incoming())
+        && hasValidUpdateTimestamps()
+        && incoming().document_id == existing().document_id
+        && incoming().version_id == existing().version_id
+        && incoming().chunk_index == existing().chunk_index
+        && incoming().data == existing().data
+        && incoming().diff(existing()).affectedKeys().hasOnly(['organization_id', 'member_emails', 'updated_at']);
+      allow delete: if isValidId(chunkId) && isAuthorizedInData(existing()) && (isRecordOrgAdmin(existing()) || existing().created_by == request.auth.uid);
+    }
+
+    match /document_logs/{logId} {
+      allow get: if isValidId(logId) && isAuthorizedInData(existing()) && (isBootstrapAdmin() || userEmail() in existing().member_emails);
+      allow list: if isVerifiedUser() && (isBootstrapAdmin() || userEmail() in resource.data.member_emails);
+      allow create: if isValidId(logId)
+        && isAuthorizedInData(incoming())
+        && isValidDocumentLog(incoming())
+        && incoming().id == logId
+        && incoming().actor_id == request.auth.uid
+        && incoming().occurred_at == request.time
+        && incoming().created_at == request.time
+        && incoming().updated_at == request.time;
+      allow update: if false;
+      allow delete: if false;
+    }
+
+    match /automation_rules/{ruleId} {
+      allow get: if isValidId(ruleId) && isAuthorizedInData(existing()) && (isBootstrapAdmin() || userEmail() in existing().member_emails);
+      allow list: if isVerifiedUser() && (isBootstrapAdmin() || userEmail() in resource.data.member_emails);
+      allow create: if isValidId(ruleId)
+        && isAuthorizedInData(incoming())
+        && isValidAutomationRule(incoming())
+        && incoming().id == ruleId
+        && incoming().updated_by == request.auth.uid
+        && hasValidCreateTimestamps();
+      allow update: if isValidId(ruleId)
+        && isAuthorizedInData(existing())
+        && isValidOrgTransition()
+        && isValidAutomationRule(incoming())
+        && hasValidUpdateTimestamps()
+        && incoming().updated_by == request.auth.uid
+        && (
+          (
+            (isRecordOrgAdmin(existing()) || existing().created_by == request.auth.uid)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['organization_id', 'name', 'description', 'trigger_type', 'enabled', 'entity_scope', 'delay_minutes', 'target_stage', 'target_channel', 'action_type', 'assignee_id', 'assignment_mode', 'task_title_template', 'task_priority', 'cooldown_hours', 'notify_toast', 'last_run_at', 'trigger_count', 'member_emails', 'updated_by', 'updated_at'])
+          )
+          || incoming().diff(existing()).affectedKeys().hasOnly(['organization_id', 'enabled', 'last_run_at', 'trigger_count', 'updated_by', 'updated_at'])
+        );
+      allow delete: if isValidId(ruleId) && isAuthorizedInData(existing()) && (isRecordOrgAdmin(existing()) || existing().created_by == request.auth.uid);
+    }
+
+    match /automation_alerts/{alertId} {
+      allow get: if isValidId(alertId) && isAuthorizedInData(existing()) && (isBootstrapAdmin() || userEmail() in existing().member_emails);
+      allow list: if isVerifiedUser() && (isBootstrapAdmin() || userEmail() in resource.data.member_emails);
+      allow create: if isValidId(alertId)
+        && isAuthorizedInData(incoming())
+        && isValidAutomationAlert(incoming())
+        && incoming().id == alertId
+        && incoming().updated_by == request.auth.uid
+        && exists(/databases/$(database)/documents/automation_rules/$(incoming().rule_id))
+        && sameOrgAsDoc('automation_rules', incoming().rule_id, docOrgId(incoming()))
+        && hasValidCreateTimestamps();
+      allow update: if isValidId(alertId)
+        && isAuthorizedInData(existing())
+        && isValidOrgTransition()
+        && isValidAutomationAlert(incoming())
+        && hasValidUpdateTimestamps()
+        && incoming().rule_id == existing().rule_id
+        && incoming().dedupe_key == existing().dedupe_key
+        && incoming().updated_by == request.auth.uid
+        && (isRecordOrgAdmin(existing()) || existing().status != 'resolved')
+        && incoming().diff(existing()).affectedKeys().hasOnly(['organization_id', 'status', 'resolved_at', 'resolved_by', 'task_id', 'member_emails', 'updated_by', 'updated_at']);
+      allow delete: if isValidId(alertId) && isRecordOrgAdmin(existing());
+    }
+
+    match /backup_schedules/{scheduleId} {
+      allow get: if isValidId(scheduleId) && isAuthorizedInData(existing()) && isWorkspaceMember(existing());
+      allow list: if isVerifiedUser() && (isBootstrapAdmin() || userEmail() in resource.data.member_emails);
+      allow create: if isValidId(scheduleId)
+        && isRecordOrgAdmin(incoming())
+        && isValidBackupSchedule(incoming())
+        && incoming().id == scheduleId
+        && incoming().updated_by == request.auth.uid
+        && hasValidCreateTimestamps();
+      allow update: if isValidId(scheduleId)
+        && isRecordOrgAdmin(existing())
+        && isValidOrgTransition()
+        && isValidBackupSchedule(incoming())
+        && hasValidUpdateTimestamps()
+        && incoming().updated_by == request.auth.uid
+        && incoming().diff(existing()).affectedKeys().hasOnly(['organization_id', 'enabled', 'frequency', 'hour_utc', 'day_of_week', 'day_of_month', 'include_attachments', 'include_documents', 'auto_download', 'retention_days', 'last_run_at', 'last_run_by', 'next_due_at', 'member_emails', 'updated_by', 'updated_at']);
+      allow delete: if isValidId(scheduleId) && isRecordOrgAdmin(existing());
+    }
+
+    match /backup_runs/{runId} {
+      allow get: if isValidId(runId) && isAuthorizedInData(existing()) && isWorkspaceMember(existing());
+      allow list: if isVerifiedUser() && (isBootstrapAdmin() || userEmail() in resource.data.member_emails);
+      allow create: if isValidId(runId)
+        && isAuthorizedInData(incoming())
+        && isValidBackupRun(incoming())
+        && incoming().id == runId
         && incoming().actor_id == request.auth.uid
         && incoming().occurred_at == request.time
         && incoming().created_at == request.time

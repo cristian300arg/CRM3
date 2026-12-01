@@ -22,33 +22,47 @@ import {
   ackWebhookMessages,
   connectMetaOAuthPopup,
   disconnectMetaOAuth,
-  fetchPendingWebhookMessages,
+  fetchPendingWebhookEvents,
   fetchServerChannelStatus,
   matchEntityByEmail,
   matchEntityByInstagram,
   matchEntityByPhone,
+  setChannelSyncOrganizationId,
   subscribeIncomingWebhookStream,
   syncInstagramMessages,
   type IncomingWebhookMessage,
+  type IncomingWebhookStatus,
   type ServerChannelStatus,
 } from './channelSync';
+import { evaluateAutomationSweep } from './automations';
 import {
   ensureConversation,
+  executeAutomationCandidate,
+  fireNewMessageAutomationHook,
   listTable,
+  markBackupScheduleExecuted,
   publishMyGoogleCalendarSnapshot,
+  recordBackupRun,
   saveMeeting,
   saveMessage,
+  subscribeAccessibleDocCollection,
   subscribeCollection,
+  updateMessageDeliveryStatus,
+  updateMyNotificationPreferences,
   type CrmSessionAccess,
 } from './db';
+import { buildBackupZip, type BackupZipResult } from './files';
 import { extractEmailAddress, fetchRecentGmailMessages, type GmailMessageSummary } from './gmail';
 import { classifyMediaKind, computeMessageType, type PendingAttachment } from './media';
 import {
   channelNames,
+  DEFAULT_NOTIFICATION_PREFS,
   generateId,
   safeAvatarUrl,
+  type BackupTriggerMode,
   type Channel,
   type CrmArea,
+  type NotificationPreferences,
   type RecordData,
   type Table,
 } from './model';
@@ -71,6 +85,16 @@ interface CrmDataState {
   audit_logs: RecordData[];
   profiles: RecordData[];
   authorized_users: RecordData[];
+  document_folders: RecordData[];
+  documents: RecordData[];
+  document_versions: RecordData[];
+  document_logs: RecordData[];
+  automation_rules: RecordData[];
+  automation_alerts: RecordData[];
+  backup_schedules: RecordData[];
+  backup_runs: RecordData[];
+  organizations: RecordData[];
+  memberships: RecordData[];
 }
 
 const emptyData: CrmDataState = {
@@ -91,6 +115,16 @@ const emptyData: CrmDataState = {
   audit_logs: [],
   profiles: [],
   authorized_users: [],
+  document_folders: [],
+  documents: [],
+  document_versions: [],
+  document_logs: [],
+  automation_rules: [],
+  automation_alerts: [],
+  backup_schedules: [],
+  backup_runs: [],
+  organizations: [],
+  memberships: [],
 };
 
 export interface UserChannelProfile {
@@ -124,6 +158,8 @@ export interface LiveFeedItem {
 
 interface CrmContextValue {
   access: CrmSessionAccess;
+  switchOrganization: (orgId: string) => Promise<void>;
+  reloadAccess: () => Promise<void>;
   data: CrmDataState;
   loading: boolean;
   gmailToken: string | null;
@@ -156,12 +192,29 @@ interface CrmContextValue {
   markAllFeedRead: (channel?: 'all' | LiveFeedChannel) => void;
   soundEnabled: boolean;
   setSoundEnabled: (v: boolean) => void;
+  notificationPrefs: NotificationPreferences;
+  updateNotificationPrefs: (patch: Partial<NotificationPreferences>) => Promise<void>;
+  desktopPermission: NotificationPermission | 'unsupported';
+  requestDesktopPermission: () => Promise<NotificationPermission | 'unsupported'>;
   openBubbleItem: (itemId?: string) => void;
   bubbleOpen: boolean;
   setBubbleOpen: (v: boolean) => void;
   bubbleSelectedId: string | null;
   setBubbleSelectedId: (id: string | null) => void;
   refreshTables: (tables?: Table[]) => Promise<void>;
+  runAutomationsSweep: (
+    manual?: boolean,
+  ) => Promise<{ alertsCreated: number; tasksCreated: number; leadsAssigned: number }>;
+  runningAutomationsSweep: boolean;
+  activeAutomationAlertsCount: number;
+  backupBusy: boolean;
+  backupSchedule: RecordData | null;
+  scheduledBackupDue: boolean;
+  runFullBackupExport: (options?: {
+    includeAttachments?: boolean;
+    includeDocuments?: boolean;
+    triggerMode?: BackupTriggerMode;
+  }) => Promise<BackupZipResult | null>;
   path: string;
   queryArea: CrmArea | null;
   navigate: (to: string) => void;
@@ -191,6 +244,16 @@ const allTables: Table[] = [
   'audit_logs',
   'profiles',
   'authorized_users',
+  'document_folders',
+  'documents',
+  'document_versions',
+  'document_logs',
+  'automation_rules',
+  'automation_alerts',
+  'backup_schedules',
+  'backup_runs',
+  'organizations',
+  'memberships',
 ];
 
 function parseLocation() {
@@ -260,6 +323,36 @@ function persistSeenSet(uid: string, set: Set<string>) {
   }
 }
 
+function loadLocalNotificationPrefs(uid: string): NotificationPreferences {
+  try {
+    const raw = window.localStorage.getItem(`belira_notif_prefs_${uid}`);
+    if (!raw) return DEFAULT_NOTIFICATION_PREFS;
+    const parsed = JSON.parse(raw) as Partial<NotificationPreferences>;
+    return {
+      soundEnabled: parsed.soundEnabled ?? DEFAULT_NOTIFICATION_PREFS.soundEnabled,
+      desktopEnabled: parsed.desktopEnabled ?? DEFAULT_NOTIFICATION_PREFS.desktopEnabled,
+      notifyMessages: parsed.notifyMessages ?? DEFAULT_NOTIFICATION_PREFS.notifyMessages,
+      notifyReminders: parsed.notifyReminders ?? DEFAULT_NOTIFICATION_PREFS.notifyReminders,
+      notifyAutomations: parsed.notifyAutomations ?? DEFAULT_NOTIFICATION_PREFS.notifyAutomations,
+    };
+  } catch {
+    return DEFAULT_NOTIFICATION_PREFS;
+  }
+}
+
+function persistLocalNotificationPrefs(uid: string, prefs: NotificationPreferences) {
+  try {
+    window.localStorage.setItem(`belira_notif_prefs_${uid}`, JSON.stringify(prefs));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+function getCurrentDesktopPermission(): NotificationPermission | 'unsupported' {
+  if (typeof window === 'undefined' || !('Notification' in window)) return 'unsupported';
+  return Notification.permission;
+}
+
 function sameInstant(a?: string | null, b?: string | null): boolean {
   if (!a && !b) return true;
   if (!a || !b) return false;
@@ -271,11 +364,16 @@ function sameInstant(a?: string | null, b?: string | null): boolean {
 
 export function CrmProvider({
   access,
+  onSwitchOrganization,
+  onReloadAccess,
   children,
 }: {
   access: CrmSessionAccess;
+  onSwitchOrganization: (orgId: string) => Promise<void>;
+  onReloadAccess: () => Promise<void>;
   children: ReactNode;
 }) {
+  setChannelSyncOrganizationId(access.organizationId);
   const [data, setData] = useState<CrmDataState>(emptyData);
   const [loading, setLoading] = useState(true);
   const [gmailToken, setGmailToken] = useState<string | null>(null);
@@ -292,15 +390,26 @@ export function CrmProvider({
   const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
 
   const [seenIds, setSeenIds] = useState<Set<string>>(() => loadSeenSet(access.uid));
-  const [soundEnabled, setSoundEnabled] = useState(true);
+  const [notificationPrefs, setNotificationPrefs] = useState<NotificationPreferences>(() =>
+    loadLocalNotificationPrefs(access.uid),
+  );
+  const [desktopPermission, setDesktopPermission] = useState<
+    NotificationPermission | 'unsupported'
+  >(() => getCurrentDesktopPermission());
   const [bubbleOpen, setBubbleOpen] = useState(false);
   const [bubbleSelectedId, setBubbleSelectedId] = useState<string | null>(null);
+  const [runningAutomationsSweep, setRunningAutomationsSweep] = useState(false);
+  const [backupBusy, setBackupBusy] = useState(false);
 
   const dataRef = useRef(data);
   dataRef.current = data;
-  const soundEnabledRef = useRef(soundEnabled);
-  soundEnabledRef.current = soundEnabled;
+  const notificationPrefsRef = useRef(notificationPrefs);
+  notificationPrefsRef.current = notificationPrefs;
+  const hydratedPrefsRef = useRef(false);
+  const sweepInFlightRef = useRef(false);
+  const backupInFlightRef = useRef(false);
   const inFlightExternalIdsRef = useRef<Set<string>>(new Set());
+  const inFlightStatusIdsRef = useRef<Set<string>>(new Set());
   const inFlightCalendarIdsRef = useRef<Set<string>>(new Set());
   const baselineReadyRef = useRef(false);
   const knownMessageIdsRef = useRef<Set<string>>(new Set());
@@ -310,7 +419,25 @@ export function CrmProvider({
 
   useEffect(() => {
     setSeenIds(loadSeenSet(access.uid));
+    setNotificationPrefs(loadLocalNotificationPrefs(access.uid));
+    hydratedPrefsRef.current = false;
   }, [access.uid]);
+
+  // Hydrate notification preferences once from user's Firestore profile if present
+  useEffect(() => {
+    if (hydratedPrefsRef.current) return;
+    const myProf = data.profiles.find((p) => p.uid === access.uid || p.id === access.uid);
+    if (!myProf) return;
+    hydratedPrefsRef.current = true;
+    if (myProf.notification_prefs && typeof myProf.notification_prefs === 'object') {
+      const merged: NotificationPreferences = {
+        ...DEFAULT_NOTIFICATION_PREFS,
+        ...myProf.notification_prefs,
+      };
+      setNotificationPrefs(merged);
+      persistLocalNotificationPrefs(access.uid, merged);
+    }
+  }, [access.uid, data.profiles]);
 
   useEffect(() => {
     return subscribeGmailToken(setGmailToken);
@@ -358,12 +485,66 @@ export function CrmProvider({
     [access.uid],
   );
 
+  const updateNotificationPrefs = useCallback(
+    async (patch: Partial<NotificationPreferences>) => {
+      const next: NotificationPreferences = {
+        ...notificationPrefsRef.current,
+        ...patch,
+      };
+      setNotificationPrefs(next);
+      notificationPrefsRef.current = next;
+      persistLocalNotificationPrefs(access.uid, next);
+      await updateMyNotificationPreferences(access, next).catch(() => undefined);
+    },
+    [access],
+  );
+
+  const setSoundEnabled = useCallback(
+    (v: boolean) => {
+      void updateNotificationPrefs({ soundEnabled: v });
+    },
+    [updateNotificationPrefs],
+  );
+
+  const requestDesktopPermission = useCallback(async () => {
+    if (typeof window === 'undefined' || !('Notification' in window)) {
+      setDesktopPermission('unsupported');
+      return 'unsupported' as const;
+    }
+    try {
+      const res = await Notification.requestPermission();
+      setDesktopPermission(res);
+      if (res === 'granted') {
+        await updateNotificationPrefs({ desktopEnabled: true });
+        toast.success('Notificaciones de escritorio activadas.');
+      } else if (res === 'denied') {
+        await updateNotificationPrefs({ desktopEnabled: false });
+        toast.info('El navegador bloqueó las notificaciones push. Podés habilitarlas desde el candado de la barra.');
+      }
+      return res;
+    } catch {
+      return getCurrentDesktopPermission();
+    }
+  }, [updateNotificationPrefs]);
+
   const notifyIncomingAlert = useCallback(
-    (title: string, description: string, feedItemId: string) => {
-      if (soundEnabledRef.current) {
+    (
+      title: string,
+      description: string,
+      feedItemId: string,
+      category: 'message' | 'reminder' | 'automation' = 'message',
+    ) => {
+      const prefs = notificationPrefsRef.current;
+      if (category === 'message' && !prefs.notifyMessages) return;
+      if (category === 'reminder' && !prefs.notifyReminders) return;
+      if (category === 'automation' && !prefs.notifyAutomations) return;
+
+      if (prefs.soundEnabled) {
         playNotificationChime();
       }
-      showBrowserNotification(title, description);
+      if (prefs.desktopEnabled) {
+        showBrowserNotification(title, description);
+      }
       toast.info(title, {
         description,
         action: {
@@ -382,9 +563,11 @@ export function CrmProvider({
         list.map(async (t) => [t, await listTable(t, access)] as const),
       );
       setData((prev) => {
-        const next = { ...prev };
+        const next: CrmDataState = { ...prev };
         for (const [k, rows] of entries) {
-          next[k] = rows;
+          if (k !== 'document_chunks') {
+            next[k] = rows;
+          }
         }
         return next;
       });
@@ -424,6 +607,12 @@ export function CrmProvider({
       subscribeCollection('contacts', access, (rows) => {
         setData((prev) => ({ ...prev, contacts: rows }));
       }),
+      subscribeCollection('conversations', access, (rows) => {
+        setData((prev) => ({ ...prev, conversations: rows }));
+      }),
+      subscribeCollection('notes', access, (rows) => {
+        setData((prev) => ({ ...prev, notes: rows }));
+      }),
       subscribeCollection('tasks', access, (rows) => {
         setData((prev) => ({ ...prev, tasks: rows }));
       }),
@@ -460,6 +649,15 @@ export function CrmProvider({
                   (msg.content ?? msg.subject ?? 'Mensaje recibido').slice(0, 90),
                   `msg:${msg.id}`,
                 );
+                void fireNewMessageAutomationHook(
+                  access,
+                  msg,
+                  dataRef.current.brands,
+                  dataRef.current.investors,
+                  dataRef.current.profiles,
+                  dataRef.current.automation_rules,
+                  dataRef.current.automation_alerts,
+                ).catch(() => undefined);
               }
             }
           }
@@ -471,6 +669,36 @@ export function CrmProvider({
       }),
       subscribeCollection('message_attachments', access, (rows) => {
         setData((prev) => ({ ...prev, message_attachments: rows }));
+      }),
+      subscribeCollection('automation_rules', access, (rows) => {
+        setData((prev) => ({ ...prev, automation_rules: rows }));
+      }),
+      subscribeCollection('automation_alerts', access, (rows) => {
+        setData((prev) => ({ ...prev, automation_alerts: rows }));
+      }),
+      subscribeAccessibleDocCollection('document_folders', access, (rows) => {
+        setData((prev) => ({ ...prev, document_folders: rows }));
+      }),
+      subscribeAccessibleDocCollection('documents', access, (rows) => {
+        setData((prev) => ({ ...prev, documents: rows }));
+      }),
+      subscribeAccessibleDocCollection('document_versions', access, (rows) => {
+        setData((prev) => ({ ...prev, document_versions: rows }));
+      }),
+      subscribeCollection('document_logs', access, (rows) => {
+        setData((prev) => ({ ...prev, document_logs: rows }));
+      }),
+      subscribeCollection('backup_schedules', access, (rows) => {
+        setData((prev) => ({ ...prev, backup_schedules: rows }));
+      }),
+      subscribeCollection('backup_runs', access, (rows) => {
+        setData((prev) => ({ ...prev, backup_runs: rows }));
+      }),
+      subscribeCollection('organizations', access, (rows) => {
+        setData((prev) => ({ ...prev, organizations: rows }));
+      }),
+      subscribeCollection('memberships', access, (rows) => {
+        setData((prev) => ({ ...prev, memberships: rows }));
       }),
     ];
     return () => {
@@ -573,6 +801,32 @@ export function CrmProvider({
     [access, myChannels.instagram, myChannels.whatsapp, notifyIncomingAlert],
   );
 
+  const processIncomingStatus = useCallback(
+    async (st: IncomingWebhookStatus) => {
+      if (inFlightStatusIdsRef.current.has(st.id)) return;
+      const targetMsg = dataRef.current.messages.find(
+        (m) =>
+          m.channel === 'whatsapp' &&
+          (m.external_id === st.rawId || m.external_id === st.externalId),
+      );
+      if (!targetMsg) return;
+
+      inFlightStatusIdsRef.current.add(st.id);
+      try {
+        await updateMessageDeliveryStatus(access, targetMsg.id, st.status, st.errorMessage);
+        await ackWebhookMessages([], [st.id]);
+        if (st.status === 'failed') {
+          toast.error('No se pudo entregar un mensaje de WhatsApp', {
+            description: st.errorMessage || 'Revisá el número o la ventana de 24 hs.',
+          });
+        }
+      } finally {
+        inFlightStatusIdsRef.current.delete(st.id);
+      }
+    },
+    [access],
+  );
+
   const dismissWebhookMessage = useCallback(async (id: string) => {
     setLiveWebhookMessages((prev) => prev.filter((w) => w.id !== id));
     await ackWebhookMessages([id]);
@@ -584,22 +838,30 @@ export function CrmProvider({
     fetchServerChannelStatus().then((st) => {
       if (active && st) setServerChannelStatus(st);
     });
-    fetchPendingWebhookMessages().then((items) => {
+    fetchPendingWebhookEvents().then(({ items, statuses }) => {
       if (!active) return;
       items.forEach((item) => {
         void processIncomingWebhook(item);
       });
+      statuses.forEach((st) => {
+        void processIncomingStatus(st);
+      });
     });
 
-    const unsubSse = subscribeIncomingWebhookStream((item) => {
-      if (active) void processIncomingWebhook(item);
-    });
+    const unsubSse = subscribeIncomingWebhookStream(
+      (item) => {
+        if (active) void processIncomingWebhook(item);
+      },
+      (st) => {
+        if (active) void processIncomingStatus(st);
+      },
+    );
 
     return () => {
       active = false;
       unsubSse();
     };
-  }, [processIncomingWebhook]);
+  }, [processIncomingWebhook, processIncomingStatus]);
 
   const syncGmailLive = useCallback(
     async (token: string) => {
@@ -833,9 +1095,12 @@ export function CrmProvider({
   const syncAllNow = useCallback(async () => {
     setSyncingLive(true);
     try {
-      const pending = await fetchPendingWebhookMessages();
+      const { items: pending, statuses } = await fetchPendingWebhookEvents();
       for (const item of pending) {
         await processIncomingWebhook(item);
+      }
+      for (const st of statuses) {
+        await processIncomingStatus(st);
       }
       const st = await refreshServerChannelStatus();
       if (st?.instagramApiReady) {
@@ -853,6 +1118,7 @@ export function CrmProvider({
     }
   }, [
     gmailToken,
+    processIncomingStatus,
     processIncomingWebhook,
     refreshServerChannelStatus,
     syncGmailLive,
@@ -901,10 +1167,13 @@ export function CrmProvider({
   useEffect(() => {
     if (loading) return;
     const runMetaPoll = () => {
-      fetchPendingWebhookMessages()
-        .then((items) => {
+      fetchPendingWebhookEvents()
+        .then(({ items, statuses }) => {
           items.forEach((item) => {
             void processIncomingWebhook(item);
+          });
+          statuses.forEach((st) => {
+            void processIncomingStatus(st);
           });
         })
         .catch(() => undefined);
@@ -923,7 +1192,7 @@ export function CrmProvider({
     runMetaPoll();
     const id = window.setInterval(runMetaPoll, 20_000);
     return () => window.clearInterval(id);
-  }, [loading, processIncomingWebhook, serverChannelStatus?.instagramApiReady]);
+  }, [loading, processIncomingStatus, processIncomingWebhook, serverChannelStatus?.instagramApiReady]);
 
   // Periodic check for upcoming meetings within the next 20 minutes -> toast & browser notification
   useEffect(() => {
@@ -944,6 +1213,7 @@ export function CrmProvider({
               mins === 0 ? `Reunión comenzando ahora: ${m.title}` : `Reunión en ${mins} min: ${m.title}`,
               m.location || 'Revisá el detalle desde el CRM',
               `cal_crm:${m.id}`,
+              'reminder',
             );
           }
         }
@@ -954,6 +1224,223 @@ export function CrmProvider({
     const timer = window.setInterval(checkUpcomingMeetings, 60_000);
     return () => window.clearInterval(timer);
   }, [notifyIncomingAlert]);
+
+  const runAutomationsSweep = useCallback(
+    async (manual = false) => {
+      if (sweepInFlightRef.current) {
+        return { alertsCreated: 0, tasksCreated: 0, leadsAssigned: 0 };
+      }
+      sweepInFlightRef.current = true;
+      if (manual) setRunningAutomationsSweep(true);
+      try {
+        const cur = dataRef.current;
+        const candidates = evaluateAutomationSweep({
+          rules: cur.automation_rules,
+          existingAlerts: cur.automation_alerts,
+          brands: cur.brands,
+          investors: cur.investors,
+          conversations: cur.conversations,
+          messages: cur.messages,
+          tasks: cur.tasks,
+          meetings: cur.meetings,
+          calls: cur.calls,
+          notes: cur.notes,
+          opportunities: cur.opportunities,
+          profiles: cur.profiles,
+        });
+
+        let alertsCreated = 0;
+        let tasksCreated = 0;
+        let leadsAssigned = 0;
+        let lastToastCandidate: (typeof candidates)[number] | null = null;
+
+        for (const cand of candidates) {
+          const res = await executeAutomationCandidate(access, cand);
+          if (res.created) {
+            alertsCreated++;
+            if (res.taskId) tasksCreated++;
+            if (res.assignedLead) leadsAssigned++;
+            if (cand.rule.notify_toast) {
+              lastToastCandidate = cand;
+            }
+          }
+        }
+
+        const prefs = notificationPrefsRef.current;
+        if (alertsCreated > 0 && lastToastCandidate && prefs.notifyAutomations) {
+          const alertTitle =
+            alertsCreated === 1
+              ? lastToastCandidate.title
+              : `${alertsCreated} nuevas alertas de automatización`;
+          const alertBody =
+            alertsCreated === 1
+              ? lastToastCandidate.message
+              : 'Revisá el Centro de Automatizaciones para gestionarlas.';
+          if (prefs.soundEnabled) {
+            playNotificationChime();
+          }
+          if (prefs.desktopEnabled) {
+            showBrowserNotification(alertTitle, alertBody);
+          }
+          toast.info(alertTitle, {
+            description: alertBody,
+            action: {
+              label: 'Ver alertas',
+              onClick: () => navigate('/automatizaciones'),
+            },
+          });
+        }
+
+        return { alertsCreated, tasksCreated, leadsAssigned };
+      } finally {
+        sweepInFlightRef.current = false;
+        if (manual) setRunningAutomationsSweep(false);
+      }
+    },
+    [access, navigate],
+  );
+
+  // Automatic commercial automations sweep (starts once CRM baseline is loaded, then every 60s)
+  useEffect(() => {
+    if (loading) return;
+    const startupTimer = window.setTimeout(() => {
+      void runAutomationsSweep(false);
+    }, 2500);
+    const intervalId = window.setInterval(() => {
+      void runAutomationsSweep(false);
+    }, 60_000);
+    return () => {
+      window.clearTimeout(startupTimer);
+      window.clearInterval(intervalId);
+    };
+  }, [loading, runAutomationsSweep]);
+
+  const backupSchedule = useMemo(
+    () => data.backup_schedules[0] ?? null,
+    [data.backup_schedules],
+  );
+
+  const scheduledBackupDue = useMemo(() => {
+    if (!backupSchedule?.enabled || !backupSchedule?.next_due_at) return false;
+    const dueMs = Date.parse(String(backupSchedule.next_due_at));
+    return !Number.isNaN(dueMs) && dueMs <= Date.now();
+  }, [backupSchedule]);
+
+  const runFullBackupExport = useCallback(
+    async (options?: {
+      includeAttachments?: boolean;
+      includeDocuments?: boolean;
+      triggerMode?: BackupTriggerMode;
+    }): Promise<BackupZipResult | null> => {
+      if (backupInFlightRef.current) return null;
+      backupInFlightRef.current = true;
+      setBackupBusy(true);
+      try {
+        const current = dataRef.current;
+        const includeAttachments = options?.includeAttachments !== false;
+        const includeDocuments = options?.includeDocuments !== false;
+        const triggerMode: BackupTriggerMode = options?.triggerMode ?? 'manual';
+
+        const collections: Record<string, unknown[]> = {
+          brands: current.brands,
+          investors: current.investors,
+          contacts: current.contacts,
+          conversations: current.conversations,
+          messages: current.messages,
+          ...(includeAttachments ? { message_attachments: current.message_attachments } : {}),
+          notes: current.notes,
+          tasks: current.tasks,
+          opportunities: current.opportunities,
+          calls: current.calls,
+          meetings: current.meetings,
+          brand_investors: current.brand_investors,
+          stages: current.stages,
+          profiles: current.profiles,
+          authorized_users: current.authorized_users,
+          team_calendars: current.team_calendars,
+          automation_rules: current.automation_rules,
+          automation_alerts: current.automation_alerts,
+          audit_logs: current.audit_logs,
+          ...(includeDocuments
+            ? {
+                document_folders: current.document_folders,
+                documents: current.documents,
+                document_versions: current.document_versions,
+                document_logs: current.document_logs,
+              }
+            : {}),
+          backup_schedules: current.backup_schedules,
+          backup_runs: current.backup_runs,
+        };
+
+        const zipTriggerMode = triggerMode === 'scheduled' ? 'scheduled' : 'manual';
+        const result = await buildBackupZip(collections, {
+          exportedBy: access.email,
+          triggerMode: zipTriggerMode,
+          organizationId: access.organizationId,
+          organizationName: access.organizationName,
+        });
+
+        const scopeParts = ['CRM completo'];
+        if (includeAttachments) scopeParts.push('Adjuntos');
+        if (includeDocuments) scopeParts.push('Documentos');
+
+        await recordBackupRun(access, {
+          triggerMode,
+          format: 'zip',
+          scopeSummary: scopeParts.join(' · '),
+          totalRecords: result.totalRecords,
+          fileSizeBytes: result.sizeBytes,
+          checksumSha256: result.checksumSha256,
+          collectionsIncluded: result.collectionsIncluded,
+        });
+
+        if (access.isAdmin && current.backup_schedules[0]) {
+          await markBackupScheduleExecuted(access, current.backup_schedules[0]);
+        }
+
+        await refreshTables(['backup_runs', 'backup_schedules']);
+        return result;
+      } finally {
+        backupInFlightRef.current = false;
+        setBackupBusy(false);
+      }
+    },
+    [access, refreshTables],
+  );
+
+  // Automatic scheduled backup trigger for administrators when a policy is overdue and auto-download is enabled
+  useEffect(() => {
+    if (loading || !access.isAdmin) return;
+    if (!backupSchedule?.enabled || !backupSchedule?.auto_download || !backupSchedule?.next_due_at) return;
+    const dueKey = String(backupSchedule.next_due_at);
+    const dueMs = Date.parse(dueKey);
+    if (Number.isNaN(dueMs) || dueMs > Date.now()) return;
+
+    const storageKey = `belira_auto_backup_${access.uid}_${access.organizationId}`;
+    try {
+      if (window.localStorage.getItem(storageKey) === dueKey) return;
+      window.localStorage.setItem(storageKey, dueKey);
+    } catch {
+      // continue if localStorage unavailable
+    }
+
+    const timer = window.setTimeout(() => {
+      void runFullBackupExport({
+        includeAttachments: backupSchedule.include_attachments !== false,
+        includeDocuments: backupSchedule.include_documents !== false,
+        triggerMode: 'scheduled',
+      })
+        .then((res) => {
+          if (res) {
+            toast.success('Respaldo programado ejecutado y descargado automáticamente.');
+          }
+        })
+        .catch(() => undefined);
+    }, 3500);
+
+    return () => window.clearTimeout(timer);
+  }, [loading, access.isAdmin, access.uid, backupSchedule, runFullBackupExport]);
 
   const connectGmail = useCallback(async (forceConsent = false) => {
     try {
@@ -1191,10 +1678,17 @@ export function CrmProvider({
     [access.uid, liveFeedItems],
   );
 
+  const activeAutomationAlertsCount = useMemo(
+    () => data.automation_alerts.filter((a) => a.status === 'active').length,
+    [data.automation_alerts],
+  );
+
   return (
     <CrmContext.Provider
       value={{
         access,
+        switchOrganization: onSwitchOrganization,
+        reloadAccess: onReloadAccess,
         data,
         loading,
         gmailToken,
@@ -1219,14 +1713,25 @@ export function CrmProvider({
         unreadCounts,
         markFeedItemRead,
         markAllFeedRead,
-        soundEnabled,
+        soundEnabled: notificationPrefs.soundEnabled,
         setSoundEnabled,
+        notificationPrefs,
+        updateNotificationPrefs,
+        desktopPermission,
+        requestDesktopPermission,
         openBubbleItem,
         bubbleOpen,
         setBubbleOpen,
         bubbleSelectedId,
         setBubbleSelectedId,
         refreshTables,
+        runAutomationsSweep,
+        runningAutomationsSweep,
+        activeAutomationAlertsCount,
+        backupBusy,
+        backupSchedule,
+        scheduledBackupDue,
+        runFullBackupExport,
         path: loc.cleanPath,
         queryArea: loc.queryArea,
         navigate,

@@ -30,6 +30,7 @@ import {
 import { Activity } from './Activity';
 import { Button, ConfirmDialog, Empty, EntityMark, Loading, Status } from './Common';
 import { Communications } from './Communications';
+import { EntityDocumentsPanel } from './DocumentsCenter';
 import { EditorModal } from './EditorModal';
 import { Notes } from './Notes';
 
@@ -37,6 +38,7 @@ type DetailTab =
   | 'ficha'
   | 'contactos'
   | 'comunicaciones'
+  | 'documentos'
   | 'notas'
   | 'tareas'
   | 'reuniones'
@@ -58,6 +60,7 @@ export function RecordDetail({ kind, id }: { kind: 'brands' | 'investors'; id: s
       qTab === 'ficha' ||
       qTab === 'contactos' ||
       qTab === 'comunicaciones' ||
+      qTab === 'documentos' ||
       qTab === 'notas' ||
       qTab === 'tareas' ||
       qTab === 'reuniones' ||
@@ -134,6 +137,7 @@ export function RecordDetail({ kind, id }: { kind: 'brands' | 'investors'; id: s
     { id: 'ficha', label: 'Ficha completa' },
     { id: 'contactos', label: 'Contactos' },
     { id: 'comunicaciones', label: 'Comunicaciones' },
+    { id: 'documentos', label: 'Documentos' },
     { id: 'notas', label: 'Notas internas' },
     { id: 'tareas', label: 'Tareas' },
     { id: 'reuniones', label: 'Reuniones' },
@@ -304,6 +308,7 @@ export function RecordDetail({ kind, id }: { kind: 'brands' | 'investors'; id: s
           onChannel={setChannel}
         />
       )}
+      {tab === 'documentos' && <EntityDocumentsPanel kind={kind} entityId={id} />}
       {tab === 'notas' && <Notes kind={kind} id={id} />}
       {tab === 'tareas' && <RelatedList kind={kind} id={id} table="tasks" />}
       {tab === 'reuniones' && <RelatedList kind={kind} id={id} table="meetings" />}

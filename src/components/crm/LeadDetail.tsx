@@ -59,6 +59,7 @@ import {
   Status,
 } from './Common';
 import { Communications } from './Communications';
+import { EntityDocumentsPanel } from './DocumentsCenter';
 import { EditorModal } from './EditorModal';
 import { Notes } from './Notes';
 import { OpportunityModal } from './OpportunityModal';
@@ -69,7 +70,8 @@ type LeadTab =
   | 'notas'
   | 'tareas'
   | 'oportunidades'
-  | 'comunicaciones';
+  | 'comunicaciones'
+  | 'documentos';
 
 type TimelineFilter = 'all' | 'call' | 'email' | 'whatsapp' | 'note' | 'task' | 'opportunity';
 
@@ -174,7 +176,8 @@ export function LeadDetail({ id }: { id: string }) {
       qTab === 'notas' ||
       qTab === 'tareas' ||
       qTab === 'oportunidades' ||
-      qTab === 'comunicaciones'
+      qTab === 'comunicaciones' ||
+      qTab === 'documentos'
     ) {
       setTab(qTab);
     }
@@ -851,6 +854,11 @@ export function LeadDetail({ id }: { id: string }) {
       id: 'comunicaciones',
       label: 'Comunicaciones',
       count: data.messages.filter((m) => m.investor_id === id).length,
+    },
+    {
+      id: 'documentos',
+      label: 'Documentos',
+      count: data.documents.filter((d) => !d.archived && d.investor_id === id).length,
     },
   ];
 
@@ -1682,6 +1690,9 @@ export function LeadDetail({ id }: { id: string }) {
               onChannel={setCommChannel}
             />
           )}
+
+          {/* TAB: DOCUMENTOS */}
+          {tab === 'documentos' && <EntityDocumentsPanel kind="investors" entityId={id} />}
         </section>
 
         {/* RIGHT RAIL: ASOCIACIONES (HUBSPOT RIGHT SIDEBAR) */}

@@ -18,8 +18,15 @@ import { LeadDetail } from './components/crm/LeadDetail';
 import { MyTasks } from './components/crm/MyTasks';
 import { OpportunitiesKanban } from './components/crm/OpportunitiesKanban';
 import { Reports } from './components/crm/Reports';
+import { DocumentsCenter } from './components/crm/DocumentsCenter';
+import { AutomationsCenter } from './components/crm/AutomationsCenter';
 import { CrmProvider, useCrm } from './lib/crm/CrmContext';
-import { authorizeAndBootstrap, type CrmSessionAccess } from './lib/crm/db';
+import {
+  authorizeAndBootstrap,
+  setStoredActiveOrganizationId,
+  type CrmSessionAccess,
+} from './lib/crm/db';
+import { setChannelSyncOrganizationId } from './lib/crm/channelSync';
 import { auth, ensureFirestoreOnline, signOutCrm, watchAuth } from './lib/firebase';
 
 import { ThemeProvider, useTheme } from './lib/theme';
@@ -67,6 +74,10 @@ function CrmRouter() {
       return <Events table="tasks" />;
     case '/calendario':
       return <Events table="meetings" />;
+    case '/documentos':
+      return <DocumentsCenter />;
+    case '/automatizaciones':
+      return <AutomationsCenter />;
     case '/actividad':
       return <Activity />;
     case '/configuracion':
@@ -84,16 +95,18 @@ function AppInner() {
   const [authError, setAuthError] = useState('');
   const [canRetryConnection, setCanRetryConnection] = useState(false);
 
-  const runBootstrap = useCallback(async (user: User, isActive: () => boolean) => {
-    setAuthReady(false);
-    setAuthError('');
-    setCanRetryConnection(false);
+  const runBootstrap = useCallback(
+    async (user: User, isActive: () => boolean, requestedOrgId?: string) => {
+      setAuthReady(false);
+      setAuthError('');
+      setCanRetryConnection(false);
 
-    try {
-      const sessionAccess = await authorizeAndBootstrap(user);
-      if (!isActive()) return;
-      setAccess(sessionAccess);
-    } catch (err) {
+      try {
+        const sessionAccess = await authorizeAndBootstrap(user, requestedOrgId);
+        if (!isActive()) return;
+        setChannelSyncOrganizationId(sessionAccess.organizationId);
+        setAccess(sessionAccess);
+      } catch (err) {
       if (!isActive()) return;
       const raw = err instanceof Error ? err.message : '';
       let parsedError = raw;
@@ -173,6 +186,23 @@ function AppInner() {
     }
   }, [runBootstrap]);
 
+  const handleSwitchOrganization = useCallback(async (orgId: string) => {
+    const user = auth.currentUser;
+    if (!user) return;
+    setStoredActiveOrganizationId(user.uid, orgId);
+    const nextAccess = await authorizeAndBootstrap(user, orgId);
+    setChannelSyncOrganizationId(nextAccess.organizationId);
+    setAccess(nextAccess);
+  }, []);
+
+  const handleReloadAccess = useCallback(async () => {
+    const user = auth.currentUser;
+    if (!user) return;
+    const nextAccess = await authorizeAndBootstrap(user, access?.organizationId);
+    setChannelSyncOrganizationId(nextAccess.organizationId);
+    setAccess(nextAccess);
+  }, [access?.organizationId]);
+
   return (
     <ErrorBoundary>
       <Toaster theme={theme} richColors position="top-right" />
@@ -186,7 +216,12 @@ function AppInner() {
           onRetryConnection={canRetryConnection ? handleRetryConnection : undefined}
         />
       ) : (
-        <CrmProvider access={access}>
+        <CrmProvider
+          key={`${access.uid}_${access.organizationId}`}
+          access={access}
+          onSwitchOrganization={handleSwitchOrganization}
+          onReloadAccess={handleReloadAccess}
+        >
           <CrmShell>
             <CrmRouter />
           </CrmShell>

@@ -1,27 +1,36 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useState, type ChangeEvent, type FormEvent } from 'react';
 import {
+  AlertTriangle,
+  ArrowRightLeft,
+  Bell,
+  Building2,
+  CalendarClock,
   CalendarDays,
   Camera,
+  CheckCircle2,
   Copy,
   Crown,
+  DatabaseZap,
   Download,
   ExternalLink,
+  FileCheck2,
   HardDrive,
-  Instagram,
   KeyRound,
   LoaderCircle,
   Mail,
-  MessageCircle,
   Moon,
   Palette,
   Pencil,
   Plus,
   Radio,
+  RefreshCw,
   Save,
   ShieldCheck,
   Sun,
   Trash2,
   UserPlus,
+  Users,
+  Volume2,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { GOOGLE_CALENDAR_API_CONSOLE_URL } from '../../lib/crm/calendar';
@@ -29,19 +38,36 @@ import { useCrm } from '../../lib/crm/CrmContext';
 import { useTheme } from '../../lib/theme';
 import {
   checkEmailChangeEligibility,
+  createOrganization,
   deleteStageRecord,
+  getLegacyMigrationStats,
+  migrateLegacyDataToOrganization,
   prepareOwnEmailChange,
   removeAuthorizedAccount,
+  removeOrganizationMember,
   rollbackPreparedEmailChange,
+  saveBackupSchedule,
   saveStage,
   updateMyProfileChannels,
+  updateOrganizationSettings,
   upsertAuthorizedAccount,
+  upsertOrganizationMember,
+  type LegacyMigrationReport,
 } from '../../lib/crm/db';
-import { buildBackupZip } from '../../lib/crm/files';
+import { inspectBackupZip, type BackupVerificationReport } from '../../lib/crm/files';
 import {
   BOOTSTRAP_ADMIN_EMAIL,
+  DEFAULT_ORGANIZATION_ID,
+  dateLabel,
   isBootstrapAdminEmail,
+  membershipRoleLabels,
+  organizationPlanDefaultLimits,
+  organizationPlanLabels,
+  type BackupFrequency,
   type CrmArea,
+  type MembershipRole,
+  type OrganizationPlan,
+  type OrganizationStatus,
   type RecordData,
   type UserRole,
 } from '../../lib/crm/model';
@@ -62,6 +88,8 @@ import { ProfilePhotoModal, UserAvatar } from './ProfilePhotoModal';
 export function Settings() {
   const {
     access,
+    switchOrganization,
+    reloadAccess,
     data,
     gmailToken,
     connectGmail,
@@ -76,6 +104,15 @@ export function Settings() {
     connectMeta,
     disconnectMeta,
     metaSetupRequired,
+    notificationPrefs,
+    updateNotificationPrefs,
+    desktopPermission,
+    requestDesktopPermission,
+    navigate,
+    backupBusy,
+    backupSchedule,
+    scheduledBackupDue,
+    runFullBackupExport,
   } = useCrm();
 
   const { theme, setTheme } = useTheme();
@@ -112,7 +149,78 @@ export function Settings() {
   const [removingStage, setRemovingStage] = useState<RecordData | null>(null);
   const [stageBusy, setStageBusy] = useState(false);
 
-  const [backupBusy, setBackupBusy] = useState(false);
+  const [includeAttachments, setIncludeAttachments] = useState(true);
+  const [includeDocuments, setIncludeDocuments] = useState(true);
+  const [schedEnabled, setSchedEnabled] = useState(false);
+  const [schedFrequency, setSchedFrequency] = useState<BackupFrequency>('weekly');
+  const [schedHourUtc, setSchedHourUtc] = useState(12);
+  const [schedDayOfWeek, setSchedDayOfWeek] = useState(1);
+  const [schedDayOfMonth, setSchedDayOfMonth] = useState(1);
+  const [schedIncludeAtt, setSchedIncludeAtt] = useState(true);
+  const [schedIncludeDocs, setSchedIncludeDocs] = useState(true);
+  const [schedAutoDownload, setSchedAutoDownload] = useState(true);
+  const [schedRetentionDays, setSchedRetentionDays] = useState(90);
+  const [scheduleBusy, setScheduleBusy] = useState(false);
+  const [verifyingZip, setVerifyingZip] = useState(false);
+  const [zipReport, setZipReport] = useState<BackupVerificationReport | null>(null);
+
+  const activeOrgDoc = data.organizations.find((o) => o.id === access.organizationId);
+  const [orgName, setOrgName] = useState(access.organizationName);
+  const [orgSector, setOrgSector] = useState(String(activeOrgDoc?.sector ?? ''));
+  const [orgPlan, setOrgPlan] = useState<OrganizationPlan>(access.organizationPlan);
+  const [orgStatus, setOrgStatus] = useState<OrganizationStatus>(
+    activeOrgDoc?.status === 'suspended' ? 'suspended' : 'active',
+  );
+  const [orgTimezone, setOrgTimezone] = useState(
+    String(activeOrgDoc?.timezone ?? 'America/Argentina/Buenos_Aires'),
+  );
+  const [orgMaxUsers, setOrgMaxUsers] = useState<number>(
+    Number(activeOrgDoc?.max_users ?? organizationPlanDefaultLimits[access.organizationPlan]),
+  );
+  const [orgBusy, setOrgBusy] = useState(false);
+  const [newOrgModalOpen, setNewOrgModalOpen] = useState(false);
+  const [newOrgName, setNewOrgName] = useState('');
+  const [newOrgSector, setNewOrgSector] = useState('');
+  const [newOrgPlan, setNewOrgPlan] = useState<OrganizationPlan>('pro');
+  const [newOrgTimezone, setNewOrgTimezone] = useState('America/Argentina/Buenos_Aires');
+  const [memberModal, setMemberModal] = useState<RecordData | null | false>(false);
+  const [removingMember, setRemovingMember] = useState<RecordData | null>(null);
+  const [memberBusy, setMemberBusy] = useState(false);
+  const [migrationStats, setMigrationStats] = useState<LegacyMigrationReport | null>(null);
+  const [scanningMigration, setScanningMigration] = useState(false);
+  const [runningMigration, setRunningMigration] = useState(false);
+  const [migrationProgress, setMigrationProgress] = useState('');
+
+  useEffect(() => {
+    const docOrg = data.organizations.find((o) => o.id === access.organizationId);
+    const summaryOrg = access.organizations.find((o) => o.id === access.organizationId);
+    setOrgName(String(docOrg?.name ?? summaryOrg?.name ?? access.organizationName));
+    setOrgSector(String(docOrg?.sector ?? summaryOrg?.sector ?? ''));
+    const nextPlan = (docOrg?.plan ?? summaryOrg?.plan ?? access.organizationPlan) as OrganizationPlan;
+    setOrgPlan(nextPlan);
+    setOrgStatus(docOrg?.status === 'suspended' ? 'suspended' : 'active');
+    setOrgTimezone(String(docOrg?.timezone ?? summaryOrg?.timezone ?? 'America/Argentina/Buenos_Aires'));
+    setOrgMaxUsers(
+      Number(docOrg?.max_users ?? summaryOrg?.maxUsers ?? organizationPlanDefaultLimits[nextPlan]),
+    );
+  }, [access.organizationId, access.organizationName, access.organizationPlan, access.organizations, data.organizations]);
+
+  useEffect(() => {
+    if (!backupSchedule) return;
+    setSchedEnabled(Boolean(backupSchedule.enabled));
+    setSchedFrequency(
+      backupSchedule.frequency === 'daily' || backupSchedule.frequency === 'monthly'
+        ? (backupSchedule.frequency as BackupFrequency)
+        : 'weekly',
+    );
+    setSchedHourUtc(Number(backupSchedule.hour_utc ?? 12));
+    setSchedDayOfWeek(Number(backupSchedule.day_of_week ?? 1));
+    setSchedDayOfMonth(Number(backupSchedule.day_of_month ?? 1));
+    setSchedIncludeAtt(backupSchedule.include_attachments !== false);
+    setSchedIncludeDocs(backupSchedule.include_documents !== false);
+    setSchedAutoDownload(backupSchedule.auto_download !== false);
+    setSchedRetentionDays(Number(backupSchedule.retention_days ?? 90));
+  }, [backupSchedule]);
 
   async function submitProfile(e: FormEvent) {
     e.preventDefault();
@@ -311,33 +419,195 @@ export function Settings() {
   }
 
   async function handleBackup() {
-    setBackupBusy(true);
     try {
-      await buildBackupZip({
-        brands: data.brands,
-        investors: data.investors,
-        contacts: data.contacts,
-        conversations: data.conversations,
-        messages: data.messages,
-        notes: data.notes,
-        tasks: data.tasks,
-        opportunities: data.opportunities,
-        calls: data.calls,
-        meetings: data.meetings,
-        brand_investors: data.brand_investors,
-        stages: data.stages,
-        audit_logs: data.audit_logs,
-        profiles: data.profiles,
-        authorized_users: data.authorized_users,
+      const res = await runFullBackupExport({
+        includeAttachments,
+        includeDocuments,
+        triggerMode: 'manual',
       });
-      toast.success('Respaldo ZIP descargado.');
+      if (res) {
+        toast.success(`Respaldo ZIP descargado (${res.totalRecords} registros · SHA-256 verificado).`);
+      }
     } catch {
       toast.error('No se pudo generar el respaldo.');
-    } finally {
-      setBackupBusy(false);
     }
   }
 
+  async function submitBackupSchedule(e: FormEvent) {
+    e.preventDefault();
+    setScheduleBusy(true);
+    try {
+      await saveBackupSchedule(access, {
+        enabled: schedEnabled,
+        frequency: schedFrequency,
+        hour_utc: schedHourUtc,
+        day_of_week: schedDayOfWeek,
+        day_of_month: schedDayOfMonth,
+        include_attachments: schedIncludeAtt,
+        include_documents: schedIncludeDocs,
+        auto_download: schedAutoDownload,
+        retention_days: schedRetentionDays,
+      });
+      await refreshTables(['backup_schedules', 'audit_logs']);
+      toast.success('Política de respaldo programado guardada.');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'No se pudo guardar la política.');
+    } finally {
+      setScheduleBusy(false);
+    }
+  }
+
+  async function handleVerifyBackupFile(e: ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setVerifyingZip(true);
+    try {
+      const report = await inspectBackupZip(file);
+      setZipReport(report);
+      if (report.valid) {
+        toast.success(`Respaldo íntegro: ${report.totalRecords} registros verificados.`);
+      } else {
+        toast.error('El archivo ZIP presenta observaciones o checksums inválidos.');
+      }
+    } catch {
+      toast.error('No se pudo analizar el archivo de respaldo.');
+    } finally {
+      setVerifyingZip(false);
+    }
+  }
+
+  async function submitOrgSettings(e: FormEvent) {
+    e.preventDefault();
+    setOrgBusy(true);
+    try {
+      await updateOrganizationSettings(access, access.organizationId, {
+        name: orgName,
+        sector: orgSector,
+        plan: orgPlan,
+        status: orgStatus,
+        timezone: orgTimezone,
+        max_users: orgMaxUsers,
+      });
+      await Promise.all([refreshTables(['organizations', 'audit_logs']), reloadAccess()]);
+      toast.success('Configuración del espacio guardada.');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'No se pudo actualizar el espacio.');
+    } finally {
+      setOrgBusy(false);
+    }
+  }
+
+  async function submitCreateOrg(e: FormEvent) {
+    e.preventDefault();
+    if (!newOrgName.trim()) return;
+    setOrgBusy(true);
+    try {
+      const createdId = await createOrganization(access, {
+        name: newOrgName,
+        sector: newOrgSector,
+        plan: newOrgPlan,
+        timezone: newOrgTimezone,
+      });
+      setNewOrgName('');
+      setNewOrgSector('');
+      setNewOrgPlan('pro');
+      setNewOrgTimezone('America/Argentina/Buenos_Aires');
+      setNewOrgModalOpen(false);
+      await switchOrganization(createdId);
+      toast.success('Espacio de trabajo creado y activado.');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'No se pudo crear el espacio.');
+    } finally {
+      setOrgBusy(false);
+    }
+  }
+
+  async function submitOrgMember(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    setMemberBusy(true);
+    try {
+      const f = new FormData(e.currentTarget);
+      const email = String(f.get('email') ?? '').trim().toLowerCase();
+      const displayNameInput = String(f.get('display_name') ?? '').trim();
+      const rawRole = String(f.get('role') ?? 'invitado');
+      const role: MembershipRole =
+        rawRole === 'owner' || rawRole === 'admin' ? rawRole : 'invitado';
+      const active = f.get('active') === 'on';
+
+      await upsertOrganizationMember(access, {
+        organizationId: access.organizationId,
+        email,
+        displayName: displayNameInput,
+        role,
+        active,
+      });
+      await refreshTables(['memberships', 'authorized_users', 'profiles']);
+      setMemberModal(false);
+      toast.success('Miembro del espacio actualizado.');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'No se pudo guardar el miembro.');
+    } finally {
+      setMemberBusy(false);
+    }
+  }
+
+  async function confirmRemoveOrgMember() {
+    if (!removingMember) return;
+    setMemberBusy(true);
+    try {
+      await removeOrganizationMember(access, removingMember);
+      await refreshTables(['memberships', 'authorized_users', 'profiles']);
+      setRemovingMember(null);
+      toast.success('Acceso del miembro revocado en este espacio.');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'No se pudo quitar el miembro.');
+    } finally {
+      setMemberBusy(false);
+    }
+  }
+
+  async function handleScanLegacyMigration() {
+    setScanningMigration(true);
+    try {
+      const stats = await getLegacyMigrationStats(access);
+      setMigrationStats(stats);
+      if (stats.pending === 0) {
+        toast.success('Todos los registros legacy ya están vinculados al espacio principal.');
+      } else {
+        toast.info(`Se detectaron ${stats.pending} registros sin organization_id listos para migrar.`);
+      }
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'No se pudo escanear los datos legacy.');
+    } finally {
+      setScanningMigration(false);
+    }
+  }
+
+  async function handleRunLegacyMigration() {
+    setRunningMigration(true);
+    setMigrationProgress('Iniciando migración no destructiva...');
+    try {
+      const result = await migrateLegacyDataToOrganization(access, ({ collection, migrated }) => {
+        setMigrationProgress(`${collection} (${migrated} registros actualizados)...`);
+      });
+      const stats = await getLegacyMigrationStats(access);
+      setMigrationStats(stats);
+      await refreshTables(['organizations', 'audit_logs']);
+      toast.success(
+        `Migración completada: ${result.migrated} registros etiquetados a ${DEFAULT_ORGANIZATION_ID}.`,
+      );
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'No se pudo completar la migración.');
+    } finally {
+      setRunningMigration(false);
+      setMigrationProgress('');
+    }
+  }
+
+  const orgMembers = data.memberships.filter(
+    (m) => (m.organization_id || DEFAULT_ORGANIZATION_ID) === access.organizationId,
+  );
   const stageList = data.stages.filter((s) => s.kind === stageKind);
   const hasPasswordProvider = canChangePasswordDirectly();
   const hasGoogleProvider = hasGoogleAuthProvider();
@@ -389,6 +659,130 @@ export function Settings() {
               Tema claro
             </button>
           </div>
+        </div>
+      </section>
+
+      {/* Notificaciones y alertas */}
+      <section className="panel p-6 mb-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <h2 className="font-semibold flex items-center gap-2 mb-1">
+              <Bell size={18} className="text-primary" />
+              Notificaciones y alertas
+            </h2>
+            <p className="text-xs text-muted-foreground">
+              Personalizá alertas sonoras, avisos push del navegador y categorías notificadas en tu sesión.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {desktopPermission === 'granted' ? (
+              <span className="badge" data-tone="success">
+                Permiso del navegador activo
+              </span>
+            ) : desktopPermission === 'denied' ? (
+              <span className="badge" data-tone="warning">
+                Bloqueado en navegador
+              </span>
+            ) : desktopPermission === 'unsupported' ? (
+              <span className="badge">Navegador sin soporte push</span>
+            ) : (
+              <Button size="sm" variant="outline" onClick={() => void requestDesktopPermission()}>
+                <Bell size={14} />
+                Activar notificaciones de escritorio
+              </Button>
+            )}
+          </div>
+        </div>
+
+        <div className="grid sm:grid-cols-2 gap-3 max-w-3xl">
+          <label className="flex items-start gap-3 rounded-lg border bg-secondary/35 p-3 cursor-pointer">
+            <input
+              type="checkbox"
+              className="accent-primary size-4 mt-0.5"
+              checked={notificationPrefs.soundEnabled}
+              onChange={(e) => void updateNotificationPrefs({ soundEnabled: e.target.checked })}
+            />
+            <div className="min-w-0">
+              <p className="text-xs font-semibold flex items-center gap-1.5">
+                <Volume2 size={13} className="text-primary" />
+                Sonido de alertas en vivo
+              </p>
+              <p className="text-[11px] text-muted-foreground">
+                Reproduce un aviso sonoro suave cuando entra un mensaje, recordatorio o automatización.
+              </p>
+            </div>
+          </label>
+
+          <label className="flex items-start gap-3 rounded-lg border bg-secondary/35 p-3 cursor-pointer">
+            <input
+              type="checkbox"
+              className="accent-primary size-4 mt-0.5"
+              checked={notificationPrefs.desktopEnabled}
+              disabled={desktopPermission === 'unsupported'}
+              onChange={(e) => {
+                const checked = e.target.checked;
+                if (checked && desktopPermission !== 'granted') {
+                  void requestDesktopPermission();
+                } else {
+                  void updateNotificationPrefs({ desktopEnabled: checked });
+                }
+              }}
+            />
+            <div className="min-w-0">
+              <p className="text-xs font-semibold">Alertas push de escritorio</p>
+              <p className="text-[11px] text-muted-foreground">
+                Muestra notificaciones nativas del sistema incluso si estás en otra pestaña.
+              </p>
+            </div>
+          </label>
+
+          <label className="flex items-start gap-3 rounded-lg border bg-secondary/35 p-3 cursor-pointer">
+            <input
+              type="checkbox"
+              className="accent-primary size-4 mt-0.5"
+              checked={notificationPrefs.notifyMessages}
+              onChange={(e) => void updateNotificationPrefs({ notifyMessages: e.target.checked })}
+            />
+            <div className="min-w-0">
+              <p className="text-xs font-semibold">Nuevos mensajes entrantes</p>
+              <p className="text-[11px] text-muted-foreground">
+                Notifica mensajes nuevos de WhatsApp Business, Instagram Direct y Gmail.
+              </p>
+            </div>
+          </label>
+
+          <label className="flex items-start gap-3 rounded-lg border bg-secondary/35 p-3 cursor-pointer">
+            <input
+              type="checkbox"
+              className="accent-primary size-4 mt-0.5"
+              checked={notificationPrefs.notifyReminders}
+              onChange={(e) => void updateNotificationPrefs({ notifyReminders: e.target.checked })}
+            />
+            <div className="min-w-0">
+              <p className="text-xs font-semibold">Reuniones próximas y recordatorios</p>
+              <p className="text-[11px] text-muted-foreground">
+                Avisa hasta 25 minutos antes de reuniones agendadas en el CRM y Google Calendar.
+              </p>
+            </div>
+          </label>
+
+          <label className="flex items-start gap-3 rounded-lg border bg-secondary/35 p-3 cursor-pointer sm:col-span-2">
+            <input
+              type="checkbox"
+              className="accent-primary size-4 mt-0.5"
+              checked={notificationPrefs.notifyAutomations}
+              onChange={(e) =>
+                void updateNotificationPrefs({ notifyAutomations: e.target.checked })
+              }
+            />
+            <div className="min-w-0">
+              <p className="text-xs font-semibold">Alertas de automatizaciones comerciales</p>
+              <p className="text-[11px] text-muted-foreground">
+                Notifica alertas generadas por reglas automáticas (leads sin respuesta, tareas vencidas y cambios de etapa).
+              </p>
+            </div>
+          </label>
         </div>
       </section>
 
@@ -659,6 +1053,353 @@ export function Settings() {
             </p>
           )}
         </div>
+      </section>
+
+      {/* Espacios de trabajo y Multi-Tenant (SaaS) */}
+      <section className="panel p-6 mb-5 space-y-5">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div>
+            <h2 className="font-semibold flex items-center gap-2 mb-1">
+              <Building2 size={18} className="text-primary" />
+              Espacios de trabajo y Multi-Tenant (SaaS)
+            </h2>
+            <p className="text-xs text-muted-foreground max-w-2xl">
+              Cada empresa opera en un espacio aislado con sus propias marcas, leads, canales,
+              etapas, documentos y miembros. El espacio principal{' '}
+              <strong>{DEFAULT_ORGANIZATION_ID}</strong> conserva el 100% de tus datos históricos.
+            </p>
+          </div>
+          <Button size="sm" onClick={() => setNewOrgModalOpen(true)}>
+            <Plus size={15} />
+            Nuevo espacio
+          </Button>
+        </div>
+
+        {/* Selector rápido de espacios disponibles */}
+        <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
+          {access.organizations.map((org) => {
+            const isActive = org.id === access.organizationId;
+            return (
+              <div
+                key={org.id}
+                className={`rounded-xl border p-3.5 transition-colors flex flex-col justify-between gap-3 ${
+                  isActive
+                    ? 'border-primary/60 bg-primary/10'
+                    : 'border-border bg-secondary/30 hover:border-primary/40'
+                }`}
+              >
+                <div className="min-w-0">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-sm font-semibold truncate">{org.name}</p>
+                    <span className="badge" data-tone={isActive ? 'primary' : ''}>
+                      {isActive ? 'Activo' : organizationPlanLabels[org.plan]}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-muted-foreground mt-1 truncate">
+                    {org.id === DEFAULT_ORGANIZATION_ID ? 'Tenant Principal' : `Slug: ${org.slug}`} ·
+                    Rol: {membershipRoleLabels[org.role]}
+                  </p>
+                </div>
+                <div className="flex items-center justify-between gap-2 pt-1 border-t border-border/60">
+                  <code className="text-[10.5px] text-muted-foreground truncate">{org.id}</code>
+                  {!isActive && (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => void switchOrganization(org.id)}
+                    >
+                      <ArrowRightLeft size={13} />
+                      Cambiar
+                    </Button>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+
+        {/* Configuración del espacio activo */}
+        <div className="grid lg:grid-cols-2 gap-5 pt-4 border-t">
+          <form onSubmit={submitOrgSettings} className="space-y-3.5">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-sm font-semibold">Perfil del espacio activo</h3>
+              <button
+                type="button"
+                onClick={() => {
+                  if (navigator.clipboard) {
+                    void navigator.clipboard.writeText(access.organizationId).then(
+                      () => toast.success('ID del espacio copiado.'),
+                      () => toast.error('No se pudo copiar.'),
+                    );
+                  }
+                }}
+                className="inline-flex items-center gap-1 text-[11px] text-muted-foreground hover:text-foreground font-mono"
+              >
+                <Copy size={11} />
+                {access.organizationId}
+              </button>
+            </div>
+
+            <div className="grid sm:grid-cols-2 gap-3">
+              <div>
+                <label className="field-label" htmlFor="org-name">
+                  Nombre de la empresa *
+                </label>
+                <input
+                  id="org-name"
+                  className="field"
+                  required
+                  disabled={!access.isAdmin}
+                  value={orgName}
+                  onChange={(e) => setOrgName(e.target.value)}
+                />
+              </div>
+              <div>
+                <label className="field-label" htmlFor="org-sector">
+                  Rubro / Industria
+                </label>
+                <input
+                  id="org-sector"
+                  className="field"
+                  disabled={!access.isAdmin}
+                  value={orgSector}
+                  onChange={(e) => setOrgSector(e.target.value)}
+                  placeholder="Franquicias, Retail..."
+                />
+              </div>
+              <div>
+                <label className="field-label" htmlFor="org-plan">
+                  Plan SaaS
+                </label>
+                <select
+                  id="org-plan"
+                  className="field"
+                  disabled={!access.isAdmin}
+                  value={orgPlan}
+                  onChange={(e) => {
+                    const next = e.target.value as OrganizationPlan;
+                    setOrgPlan(next);
+                    setOrgMaxUsers(organizationPlanDefaultLimits[next]);
+                  }}
+                >
+                  <option value="starter">Starter</option>
+                  <option value="pro">Pro</option>
+                  <option value="enterprise">Enterprise</option>
+                </select>
+              </div>
+              <div>
+                <label className="field-label" htmlFor="org-max-users">
+                  Límite de usuarios
+                </label>
+                <input
+                  id="org-max-users"
+                  type="number"
+                  min={1}
+                  max={500}
+                  className="field"
+                  disabled={!access.isAdmin}
+                  value={orgMaxUsers}
+                  onChange={(e) => setOrgMaxUsers(Number(e.target.value))}
+                />
+              </div>
+              <div>
+                <label className="field-label" htmlFor="org-tz">
+                  Zona horaria
+                </label>
+                <input
+                  id="org-tz"
+                  className="field"
+                  disabled={!access.isAdmin}
+                  value={orgTimezone}
+                  onChange={(e) => setOrgTimezone(e.target.value)}
+                />
+              </div>
+              <div>
+                <label className="field-label" htmlFor="org-status">
+                  Estado
+                </label>
+                <select
+                  id="org-status"
+                  className="field"
+                  disabled={!access.isAdmin || access.organizationId === DEFAULT_ORGANIZATION_ID}
+                  value={orgStatus}
+                  onChange={(e) => setOrgStatus(e.target.value as OrganizationStatus)}
+                >
+                  <option value="active">Activo</option>
+                  <option value="suspended">Suspendido</option>
+                </select>
+              </div>
+            </div>
+
+            {access.isAdmin && (
+              <Button type="submit" size="sm" disabled={orgBusy}>
+                {orgBusy ? <LoaderCircle size={14} className="animate-spin" /> : <Save size={14} />}
+                Guardar configuración del espacio
+              </Button>
+            )}
+          </form>
+
+          {/* Miembros del espacio activo */}
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-sm font-semibold flex items-center gap-2">
+                <Users size={15} className="text-primary" />
+                Miembros de {access.organizationName} ({orgMembers.length})
+              </h3>
+              {access.isAdmin && (
+                <Button size="sm" variant="outline" onClick={() => setMemberModal(null)}>
+                  <UserPlus size={14} />
+                  Invitar al espacio
+                </Button>
+              )}
+            </div>
+
+            {orgMembers.length === 0 ? (
+              <p className="text-xs text-muted-foreground rounded-lg border bg-secondary/30 p-3">
+                Todavía no hay membresías listadas para este espacio.
+              </p>
+            ) : (
+              <div className="divide-y rounded-lg border bg-secondary/20 px-3 max-h-64 overflow-y-auto">
+                {orgMembers.map((m) => {
+                  const isBoot =
+                    isBootstrapAdminEmail(m.email) &&
+                    access.organizationId === DEFAULT_ORGANIZATION_ID;
+                  const roleVal = (
+                    m.role === 'owner' || m.role === 'admin' ? m.role : 'invitado'
+                  ) as MembershipRole;
+                  return (
+                    <div
+                      key={m.id}
+                      className="py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs"
+                    >
+                      <div className="min-w-0">
+                        <p className="font-semibold truncate">{m.display_name || m.email}</p>
+                        <p className="text-[11px] text-muted-foreground truncate">{m.email}</p>
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        <span className="badge" data-tone={roleVal !== 'invitado' ? 'primary' : ''}>
+                          {membershipRoleLabels[roleVal]}
+                        </span>
+                        <span className="badge" data-tone={m.active ? 'success' : 'warning'}>
+                          {m.active ? 'Activo' : 'Suspendido'}
+                        </span>
+                        {access.isAdmin && !isBoot && (
+                          <>
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              title="Editar miembro"
+                              aria-label={`Editar miembro ${m.email}`}
+                              onClick={() => setMemberModal(m)}
+                            >
+                              <Pencil size={13} />
+                            </Button>
+                            {(roleVal !== 'owner' || access.isSuperAdmin) && (
+                              <Button
+                                variant="ghost"
+                                size="icon"
+                                title="Quitar del espacio"
+                                aria-label={`Quitar miembro ${m.email}`}
+                                onClick={() => setRemovingMember(m)}
+                              >
+                                <Trash2 size={13} />
+                              </Button>
+                            )}
+                          </>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Asistente de migración no destructiva (Etapa 7) */}
+        {(access.isAdmin || access.isSuperAdmin) && (
+          <div className="pt-4 border-t space-y-3">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <h3 className="text-sm font-semibold flex items-center gap-2">
+                  <DatabaseZap size={16} className="text-primary" />
+                  Migración no destructiva de datos históricos ({DEFAULT_ORGANIZATION_ID})
+                </h3>
+                <p className="text-xs text-muted-foreground mt-0.5 max-w-2xl">
+                  Escaneá y etiquetá de forma segura cualquier registro antiguo sin{' '}
+                  <code>organization_id</code> para vincularlo explícitamente a{' '}
+                  <strong>{DEFAULT_ORGANIZATION_ID}</strong> sin modificar IDs ni borrar datos.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={scanningMigration || runningMigration}
+                  onClick={() => void handleScanLegacyMigration()}
+                >
+                  {scanningMigration ? (
+                    <LoaderCircle size={14} className="animate-spin" />
+                  ) : (
+                    <RefreshCw size={14} />
+                  )}
+                  Escanear registros
+                </Button>
+                {migrationStats && migrationStats.pending > 0 && (
+                  <Button
+                    size="sm"
+                    disabled={runningMigration}
+                    onClick={() => void handleRunLegacyMigration()}
+                  >
+                    {runningMigration ? (
+                      <LoaderCircle size={14} className="animate-spin" />
+                    ) : (
+                      <DatabaseZap size={14} />
+                    )}
+                    Etiquetar {migrationStats.pending} pendientes
+                  </Button>
+                )}
+              </div>
+            </div>
+
+            {migrationProgress && (
+              <p className="text-xs text-primary font-medium">{migrationProgress}</p>
+            )}
+
+            {migrationStats && (
+              <div className="rounded-lg border bg-secondary/30 p-3.5 text-xs space-y-2.5">
+                <div className="flex flex-wrap items-center gap-4">
+                  <span>
+                    Total escaneados: <strong>{migrationStats.total}</strong>
+                  </span>
+                  <span>
+                    Ya etiquetados: <strong>{migrationStats.stamped}</strong>
+                  </span>
+                  <span>
+                    Pendientes sin <code>organization_id</code>:{' '}
+                    <strong className={migrationStats.pending > 0 ? 'text-primary' : ''}>
+                      {migrationStats.pending}
+                    </strong>
+                  </span>
+                </div>
+                {migrationStats.byCollection.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5">
+                    {migrationStats.byCollection.map((st) => (
+                      <span
+                        key={st.collection}
+                        className="badge"
+                        data-tone={st.pending > 0 ? 'warning' : 'success'}
+                      >
+                        {st.label}: {st.stamped}/{st.total}
+                        {st.pending > 0 ? ` (${st.pending} pend.)` : ''}
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        )}
       </section>
 
       {/* Administración de cuentas y contraseñas (Propietaria) */}
@@ -1111,27 +1852,361 @@ export function Settings() {
         </div>
       </section>
 
-      {/* Respaldo completo */}
-      <section className="panel p-6">
-        <div className="flex flex-wrap items-center justify-between gap-4">
+      {/* Respaldo completo, programación e integridad */}
+      <section className="panel p-6 space-y-6">
+        <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
             <h2 className="font-semibold flex gap-2 items-center">
-              <HardDrive size={18} />
-              Respaldo completo de información
+              <HardDrive size={18} className="text-primary" />
+              Respaldo completo, programación e integridad
             </h2>
             <p className="text-sm text-muted-foreground mt-1">
-              Descargá un archivo ZIP con todas las marcas, inversores, contactos, mensajes, notas,
-              tareas, reuniones, auditoría y relaciones.
+              Generá respaldos ZIP firmados con SHA-256 de todas las colecciones, programá copias
+              periódicas y verificá la integridad de cualquier ZIP antes de archivarlo.
             </p>
           </div>
-          <Button variant="outline" onClick={handleBackup} disabled={backupBusy}>
-            {backupBusy ? (
-              <LoaderCircle size={16} className="animate-spin" />
-            ) : (
-              <Download size={16} />
+          <div className="flex flex-wrap items-center gap-2">
+            <Button variant="outline" size="sm" onClick={() => navigate('/actividad')}>
+              Ver auditoría e historial ({data.backup_runs.length})
+            </Button>
+            <Button onClick={handleBackup} disabled={backupBusy}>
+              {backupBusy ? (
+                <LoaderCircle size={16} className="animate-spin" />
+              ) : (
+                <Download size={16} />
+              )}
+              Descargar respaldo completo (.zip)
+            </Button>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap gap-5 pt-1 text-sm">
+          <label className="flex items-center gap-2 cursor-pointer">
+            <input
+              type="checkbox"
+              className="accent-primary size-4"
+              checked={includeAttachments}
+              onChange={(e) => setIncludeAttachments(e.target.checked)}
+            />
+            Incluir adjuntos de conversaciones ({data.message_attachments.length})
+          </label>
+          <label className="flex items-center gap-2 cursor-pointer">
+            <input
+              type="checkbox"
+              className="accent-primary size-4"
+              checked={includeDocuments}
+              onChange={(e) => setIncludeDocuments(e.target.checked)}
+            />
+            Incluir biblioteca y auditoría documental ({data.documents.length})
+          </label>
+        </div>
+
+        <div className="grid lg:grid-cols-2 gap-5 pt-2 border-t">
+          <form onSubmit={submitBackupSchedule} className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-sm font-semibold flex items-center gap-2">
+                <CalendarClock size={16} className="text-primary" />
+                Respaldo programado del workspace
+              </h3>
+              <span
+                className="badge"
+                data-tone={
+                  schedEnabled ? (scheduledBackupDue ? 'warning' : 'success') : ''
+                }
+              >
+                {schedEnabled
+                  ? scheduledBackupDue
+                    ? 'Vencido / listo para ejecutar'
+                    : 'Activo'
+                  : 'Desactivado'}
+              </span>
+            </div>
+
+            <label className="flex items-center gap-2 text-sm cursor-pointer">
+              <input
+                type="checkbox"
+                className="accent-primary size-4"
+                checked={schedEnabled}
+                disabled={!access.isAdmin}
+                onChange={(e) => setSchedEnabled(e.target.checked)}
+              />
+              Activar política periódica de respaldo
+            </label>
+
+            <div className="grid sm:grid-cols-2 gap-3">
+              <div>
+                <label className="field-label" htmlFor="bk-freq">
+                  Frecuencia
+                </label>
+                <select
+                  id="bk-freq"
+                  className="field"
+                  disabled={!access.isAdmin}
+                  value={schedFrequency}
+                  onChange={(e) => setSchedFrequency(e.target.value as BackupFrequency)}
+                >
+                  <option value="daily">Diario</option>
+                  <option value="weekly">Semanal</option>
+                  <option value="monthly">Mensual</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="field-label" htmlFor="bk-hour">
+                  Hora UTC (0–23)
+                </label>
+                <input
+                  id="bk-hour"
+                  type="number"
+                  min={0}
+                  max={23}
+                  className="field"
+                  disabled={!access.isAdmin}
+                  value={schedHourUtc}
+                  onChange={(e) => setSchedHourUtc(Number(e.target.value))}
+                />
+              </div>
+
+              {schedFrequency === 'weekly' && (
+                <div>
+                  <label className="field-label" htmlFor="bk-dow">
+                    Día de la semana
+                  </label>
+                  <select
+                    id="bk-dow"
+                    className="field"
+                    disabled={!access.isAdmin}
+                    value={schedDayOfWeek}
+                    onChange={(e) => setSchedDayOfWeek(Number(e.target.value))}
+                  >
+                    <option value={1}>Lunes</option>
+                    <option value={2}>Martes</option>
+                    <option value={3}>Miércoles</option>
+                    <option value={4}>Jueves</option>
+                    <option value={5}>Viernes</option>
+                    <option value={6}>Sábado</option>
+                    <option value={0}>Domingo</option>
+                  </select>
+                </div>
+              )}
+
+              {schedFrequency === 'monthly' && (
+                <div>
+                  <label className="field-label" htmlFor="bk-dom">
+                    Día del mes (1–28)
+                  </label>
+                  <input
+                    id="bk-dom"
+                    type="number"
+                    min={1}
+                    max={28}
+                    className="field"
+                    disabled={!access.isAdmin}
+                    value={schedDayOfMonth}
+                    onChange={(e) => setSchedDayOfMonth(Number(e.target.value))}
+                  />
+                </div>
+              )}
+
+              <div>
+                <label className="field-label" htmlFor="bk-ret">
+                  Retención sugerida (días)
+                </label>
+                <input
+                  id="bk-ret"
+                  type="number"
+                  min={1}
+                  max={3650}
+                  className="field"
+                  disabled={!access.isAdmin}
+                  value={schedRetentionDays}
+                  onChange={(e) => setSchedRetentionDays(Number(e.target.value))}
+                />
+              </div>
+            </div>
+
+            <div className="space-y-2 text-xs">
+              <label className="flex items-center gap-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  className="accent-primary size-4"
+                  disabled={!access.isAdmin}
+                  checked={schedAutoDownload}
+                  onChange={(e) => setSchedAutoDownload(e.target.checked)}
+                />
+                Descargar automáticamente cuando una cuenta administradora ingresa con vencimiento cumplido
+              </label>
+              <label className="flex items-center gap-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  className="accent-primary size-4"
+                  disabled={!access.isAdmin}
+                  checked={schedIncludeAtt}
+                  onChange={(e) => setSchedIncludeAtt(e.target.checked)}
+                />
+                Incluir adjuntos en respaldos programados
+              </label>
+              <label className="flex items-center gap-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  className="accent-primary size-4"
+                  disabled={!access.isAdmin}
+                  checked={schedIncludeDocs}
+                  onChange={(e) => setSchedIncludeDocs(e.target.checked)}
+                />
+                Incluir documentos en respaldos programados
+              </label>
+            </div>
+
+            {backupSchedule && (
+              <p className="text-xs text-muted-foreground">
+                Última ejecución:{' '}
+                <strong>
+                  {backupSchedule.last_run_at
+                    ? dateLabel(String(backupSchedule.last_run_at), true)
+                    : 'Nunca'}
+                </strong>{' '}
+                · Próximo vencimiento:{' '}
+                <strong>
+                  {backupSchedule.next_due_at
+                    ? dateLabel(String(backupSchedule.next_due_at), true)
+                    : 'Sin programación'}
+                </strong>
+              </p>
             )}
-            Descargar respaldo completo (.zip)
-          </Button>
+
+            {access.isAdmin ? (
+              <Button type="submit" variant="outline" size="sm" disabled={scheduleBusy}>
+                {scheduleBusy ? (
+                  <LoaderCircle size={14} className="animate-spin" />
+                ) : (
+                  <Save size={14} />
+                )}
+                Guardar política de respaldo
+              </Button>
+            ) : (
+              <p className="text-xs text-muted-foreground">
+                Solo las cuentas administradoras pueden modificar la política de respaldos.
+              </p>
+            )}
+          </form>
+
+          <div className="space-y-4">
+            <div>
+              <h3 className="text-sm font-semibold flex items-center gap-2">
+                <FileCheck2 size={16} className="text-primary" />
+                Verificador de integridad de respaldo (.zip)
+              </h3>
+              <p className="text-xs text-muted-foreground mt-1">
+                Inspeccioná localmente cualquier archivo ZIP generado por BELIRA para validar
+                checksums SHA-256 y conteo de colecciones sin modificar el CRM.
+              </p>
+            </div>
+
+            <div>
+              <label
+                htmlFor="verify-zip-input"
+                className="inline-flex items-center gap-2 px-3 py-2 rounded-lg border bg-secondary/40 hover:bg-secondary cursor-pointer text-xs font-semibold transition-colors"
+              >
+                {verifyingZip ? (
+                  <LoaderCircle size={14} className="animate-spin" />
+                ) : (
+                  <FileCheck2 size={14} />
+                )}
+                Seleccionar archivo .zip para verificar
+              </label>
+              <input
+                id="verify-zip-input"
+                type="file"
+                accept=".zip,application/zip"
+                className="sr-only"
+                onChange={handleVerifyBackupFile}
+              />
+            </div>
+
+            {zipReport && (
+              <div
+                className={`rounded-lg border p-3.5 text-xs space-y-2 ${
+                  zipReport.valid ? 'bg-secondary/40 border-border' : 'bg-accent border-primary/40'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-semibold flex items-center gap-1.5">
+                    {zipReport.valid ? (
+                      <CheckCircle2 size={15} className="text-primary" />
+                    ) : (
+                      <AlertTriangle size={15} className="text-primary" />
+                    )}
+                    {zipReport.valid
+                      ? 'Archivo ZIP íntegro y verificado'
+                      : 'Se detectaron observaciones en el ZIP'}
+                  </span>
+                  <span className="tabular-nums text-muted-foreground">
+                    {zipReport.totalRecords} registros
+                  </span>
+                </div>
+                <p className="text-muted-foreground">
+                  App: <strong>{zipReport.app || 'Desconocida'}</strong> · Exportado:{' '}
+                  <strong>
+                    {zipReport.exportedAt ? dateLabel(zipReport.exportedAt, true) : 'Sin fecha'}
+                  </strong>
+                  {zipReport.exportedBy ? ` · Por: ${zipReport.exportedBy}` : ''}
+                </p>
+                {zipReport.zipSha256 && (
+                  <p className="font-mono text-[11px] break-all text-muted-foreground">
+                    SHA-256: {zipReport.zipSha256}
+                  </p>
+                )}
+                {zipReport.errors.length > 0 && (
+                  <p className="text-primary font-medium">{zipReport.errors.join(' · ')}</p>
+                )}
+                {zipReport.checksumMismatches.length > 0 && (
+                  <p className="text-primary font-medium">
+                    Checksum distinto en: {zipReport.checksumMismatches.join(', ')}
+                  </p>
+                )}
+                <div className="flex flex-wrap gap-1.5 pt-1">
+                  {Object.entries(zipReport.counts).map(([col, cnt]) => (
+                    <span key={col} className="badge">
+                      {col}: {cnt}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <div className="pt-2 border-t">
+              <p className="text-xs font-semibold mb-2">Últimas ejecuciones registradas</p>
+              {data.backup_runs.length === 0 ? (
+                <p className="text-xs text-muted-foreground">
+                  Todavía no hay respaldos registrados en esta etapa.
+                </p>
+              ) : (
+                <div className="space-y-1.5">
+                  {data.backup_runs.slice(0, 5).map((run) => (
+                    <div
+                      key={run.id}
+                      className="flex items-center justify-between gap-2 text-xs py-1 border-b last:border-b-0"
+                    >
+                      <span className="truncate">
+                        <strong>
+                          {run.trigger_mode === 'scheduled'
+                            ? 'Programado'
+                            : run.trigger_mode === 'api_export'
+                              ? 'API'
+                              : 'Manual'}
+                        </strong>{' '}
+                        · {run.total_records ?? 0} reg.
+                      </span>
+                      <span className="text-muted-foreground whitespace-nowrap">
+                        {dateLabel(run.occurred_at || run.created_at, true)}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
         </div>
       </section>
 
@@ -1294,6 +2369,154 @@ export function Settings() {
         confirmLabel="Eliminar"
         destructive
         busy={stageBusy}
+      />
+
+      {/* Modal crear nuevo espacio multi-tenant */}
+      <Modal
+        open={newOrgModalOpen}
+        onClose={() => !orgBusy && setNewOrgModalOpen(false)}
+        title="Crear nuevo espacio de trabajo"
+        description="Creá una nueva organización SaaS con datos, pipeline, canales y miembros completamente separados."
+      >
+        <form onSubmit={submitCreateOrg} className="space-y-4">
+          <div>
+            <label className="field-label" htmlFor="settings-new-org-name">
+              Nombre de la empresa o espacio *
+            </label>
+            <input
+              id="settings-new-org-name"
+              className="field"
+              required
+              value={newOrgName}
+              onChange={(e) => setNewOrgName(e.target.value)}
+              placeholder="Ej: Expansión Sur Franquicias"
+            />
+          </div>
+          <div className="grid sm:grid-cols-2 gap-3">
+            <div>
+              <label className="field-label" htmlFor="settings-new-org-sector">
+                Rubro / Industria
+              </label>
+              <input
+                id="settings-new-org-sector"
+                className="field"
+                value={newOrgSector}
+                onChange={(e) => setNewOrgSector(e.target.value)}
+                placeholder="Gastronomía, Retail..."
+              />
+            </div>
+            <div>
+              <label className="field-label" htmlFor="settings-new-org-plan">
+                Plan SaaS
+              </label>
+              <select
+                id="settings-new-org-plan"
+                className="field"
+                value={newOrgPlan}
+                onChange={(e) => setNewOrgPlan(e.target.value as OrganizationPlan)}
+              >
+                <option value="starter">Starter (hasta 5 usuarios)</option>
+                <option value="pro">Pro (hasta 25 usuarios)</option>
+                <option value="enterprise">Enterprise (hasta 250 usuarios)</option>
+              </select>
+            </div>
+          </div>
+          <div>
+            <label className="field-label" htmlFor="settings-new-org-tz">
+              Zona horaria
+            </label>
+            <input
+              id="settings-new-org-tz"
+              className="field"
+              value={newOrgTimezone}
+              onChange={(e) => setNewOrgTimezone(e.target.value)}
+            />
+          </div>
+          <Button type="submit" className="w-full" disabled={orgBusy}>
+            {orgBusy ? <LoaderCircle size={16} className="animate-spin" /> : <Plus size={16} />}
+            Crear espacio y activar
+          </Button>
+        </form>
+      </Modal>
+
+      {/* Modal invitar / editar miembro del espacio actual */}
+      <Modal
+        open={memberModal !== false}
+        onClose={() => !memberBusy && setMemberModal(false)}
+        title={memberModal ? 'Editar miembro del espacio' : `Invitar a ${access.organizationName}`}
+        description="El acceso queda aislado exclusivamente a este espacio de trabajo."
+      >
+        <form onSubmit={submitOrgMember} className="space-y-4">
+          <div>
+            <label className="field-label" htmlFor="mem-email">
+              Correo electrónico *
+            </label>
+            <input
+              id="mem-email"
+              name="email"
+              type="email"
+              className="field"
+              required
+              readOnly={Boolean(memberModal)}
+              defaultValue={memberModal ? memberModal.email ?? '' : ''}
+              placeholder="equipo@empresa.com"
+            />
+          </div>
+          <div>
+            <label className="field-label" htmlFor="mem-name">
+              Nombre visible *
+            </label>
+            <input
+              id="mem-name"
+              name="display_name"
+              className="field"
+              required
+              defaultValue={memberModal ? memberModal.display_name ?? '' : ''}
+              placeholder="Ej: Martina · Comercial"
+            />
+          </div>
+          <div>
+            <label className="field-label" htmlFor="mem-role">
+              Rol en el espacio
+            </label>
+            <select
+              id="mem-role"
+              name="role"
+              className="field"
+              defaultValue={memberModal ? memberModal.role ?? 'invitado' : 'invitado'}
+            >
+              <option value="invitado">Operador (acceso operativo al espacio)</option>
+              <option value="admin">Administrador (opera y gestiona el espacio)</option>
+              {access.isSuperAdmin && (
+                <option value="owner">Propietario del espacio</option>
+              )}
+            </select>
+          </div>
+          <label className="flex items-center gap-2 text-sm cursor-pointer">
+            <input
+              type="checkbox"
+              name="active"
+              className="accent-primary size-4"
+              defaultChecked={memberModal ? Boolean(memberModal.active) : true}
+            />
+            Membresía activa en {access.organizationName}
+          </label>
+          <Button type="submit" className="w-full" disabled={memberBusy}>
+            {memberBusy ? <LoaderCircle size={16} className="animate-spin" /> : <Save size={16} />}
+            Guardar miembro
+          </Button>
+        </form>
+      </Modal>
+
+      <ConfirmDialog
+        open={!!removingMember}
+        onClose={() => setRemovingMember(null)}
+        onConfirm={confirmRemoveOrgMember}
+        title={`¿Quitar a ${removingMember?.email} de ${access.organizationName}?`}
+        description="Perderá el acceso a este espacio sin afectar otros espacios donde participe."
+        confirmLabel="Quitar del espacio"
+        destructive
+        busy={memberBusy}
       />
 
       <ProfilePhotoModal open={photoModalOpen} onClose={() => setPhotoModalOpen(false)} />

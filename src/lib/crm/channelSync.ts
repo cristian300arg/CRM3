@@ -1,5 +1,5 @@
 import { auth } from '../firebase';
-import type { MediaKind, RecordData } from './model';
+import type { DeliveryStatus, MediaKind, RecordData } from './model';
 
 export interface ServerChannelStatus {
   whatsappApiReady: boolean;
@@ -34,6 +34,66 @@ export interface IncomingWebhookMessage {
   attachments: IncomingWebhookAttachment[];
 }
 
+export type WhatsAppDeliveryStatus = Extract<DeliveryStatus, 'sent' | 'delivered' | 'read' | 'failed'>;
+
+export interface IncomingWebhookStatus {
+  id: string;
+  rawId: string;
+  externalId: string;
+  channel: 'whatsapp';
+  recipientId: string;
+  status: WhatsAppDeliveryStatus;
+  errorMessage: string | null;
+  occurredAt: string;
+}
+
+export interface WhatsAppTemplateComponent {
+  type: string;
+  text?: string;
+  format?: string;
+}
+
+export interface WhatsAppTemplate {
+  id: string;
+  name: string;
+  language: string;
+  status: string;
+  category: string;
+  components: WhatsAppTemplateComponent[];
+}
+
+export interface ServerTenantContext {
+  organizationId: string;
+  role: string;
+  email: string;
+  uid: string;
+  isSuperAdmin: boolean;
+}
+
+let activeOrganizationId = 'org_300_argentina';
+
+export function setChannelSyncOrganizationId(orgId: string | null | undefined) {
+  activeOrganizationId =
+    typeof orgId === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(orgId.trim())
+      ? orgId.trim()
+      : 'org_300_argentina';
+}
+
+export function getChannelSyncOrganizationId(): string {
+  return activeOrganizationId;
+}
+
+function buildApiHeaders(
+  token: string,
+  extra?: Record<string, string>,
+): Record<string, string> {
+  return {
+    Authorization: `Bearer ${token}`,
+    'X-Organization-Id': activeOrganizationId,
+    ...(extra ?? {}),
+  };
+}
+
 async function getIdTokenOrNull(): Promise<string | null> {
   const user = auth.currentUser;
   if (!user) return null;
@@ -44,12 +104,26 @@ async function getIdTokenOrNull(): Promise<string | null> {
   }
 }
 
+export async function fetchServerTenantContext(): Promise<ServerTenantContext | null> {
+  const token = await getIdTokenOrNull();
+  if (!token) return null;
+  try {
+    const res = await fetch('/api/tenant/context', {
+      headers: buildApiHeaders(token),
+    });
+    if (!res.ok) return null;
+    return (await res.json()) as ServerTenantContext;
+  } catch {
+    return null;
+  }
+}
+
 export async function fetchServerChannelStatus(): Promise<ServerChannelStatus | null> {
   const token = await getIdTokenOrNull();
   if (!token) return null;
   try {
     const res = await fetch('/api/channels/status', {
-      headers: { Authorization: `Bearer ${token}` },
+      headers: buildApiHeaders(token),
     });
     if (!res.ok) return null;
     return (await res.json()) as ServerChannelStatus;
@@ -64,7 +138,7 @@ export async function connectMetaOAuthPopup(): Promise<{ ok: boolean; message: s
     throw new Error('Tenés que iniciar sesión primero.');
   }
   const res = await fetch('/api/auth/meta/url', {
-    headers: { Authorization: `Bearer ${token}` },
+    headers: buildApiHeaders(token),
   });
   const data = (await res.json()) as { url?: string; error?: string; message?: string };
   if (!res.ok || !data.url) {
@@ -133,7 +207,7 @@ export async function disconnectMetaOAuth(): Promise<void> {
   if (!token) return;
   await fetch('/api/auth/meta/disconnect', {
     method: 'POST',
-    headers: { Authorization: `Bearer ${token}` },
+    headers: buildApiHeaders(token),
   });
 }
 
@@ -142,7 +216,7 @@ export async function syncInstagramMessages(): Promise<IncomingWebhookMessage[]>
   if (!token) return [];
   try {
     const res = await fetch('/api/channels/instagram/sync', {
-      headers: { Authorization: `Bearer ${token}` },
+      headers: buildApiHeaders(token),
     });
     if (!res.ok) return [];
     const data = (await res.json()) as { configured?: boolean; items?: IncomingWebhookMessage[] };
@@ -152,36 +226,93 @@ export async function syncInstagramMessages(): Promise<IncomingWebhookMessage[]>
   }
 }
 
-export async function fetchPendingWebhookMessages(): Promise<IncomingWebhookMessage[]> {
+export async function fetchPendingWebhookEvents(): Promise<{
+  items: IncomingWebhookMessage[];
+  statuses: IncomingWebhookStatus[];
+}> {
   const token = await getIdTokenOrNull();
-  if (!token) return [];
+  if (!token) return { items: [], statuses: [] };
   try {
     const res = await fetch('/api/channels/pending', {
-      headers: { Authorization: `Bearer ${token}` },
+      headers: buildApiHeaders(token),
     });
-    if (!res.ok) return [];
-    const data = (await res.json()) as { items?: IncomingWebhookMessage[] };
-    return Array.isArray(data.items) ? data.items : [];
+    if (!res.ok) return { items: [], statuses: [] };
+    const data = (await res.json()) as {
+      items?: IncomingWebhookMessage[];
+      statuses?: IncomingWebhookStatus[];
+    };
+    return {
+      items: Array.isArray(data.items) ? data.items : [],
+      statuses: Array.isArray(data.statuses) ? data.statuses : [],
+    };
   } catch {
-    return [];
+    return { items: [], statuses: [] };
   }
 }
 
-export async function ackWebhookMessages(ids: string[]): Promise<void> {
-  if (ids.length === 0) return;
+export async function fetchPendingWebhookMessages(): Promise<IncomingWebhookMessage[]> {
+  const { items } = await fetchPendingWebhookEvents();
+  return items;
+}
+
+export async function ackWebhookMessages(ids: string[], statusIds: string[] = []): Promise<void> {
+  if (ids.length === 0 && statusIds.length === 0) return;
   const token = await getIdTokenOrNull();
   if (!token) return;
   try {
     await fetch('/api/channels/ack', {
       method: 'POST',
-      headers: {
-        Authorization: `Bearer ${token}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({ ids }),
+      headers: buildApiHeaders(token, { 'Content-Type': 'application/json' }),
+      body: JSON.stringify({ ids, statusIds }),
     });
   } catch {
     // non-fatal
+  }
+}
+
+export async function fetchWhatsAppTemplates(): Promise<{
+  configured: boolean;
+  wabaId: string | null;
+  templates: WhatsAppTemplate[];
+  warning?: string;
+  error?: string;
+}> {
+  const token = await getIdTokenOrNull();
+  if (!token) {
+    return { configured: false, wabaId: null, templates: [], error: 'Sesión no autenticada.' };
+  }
+  try {
+    const res = await fetch('/api/channels/whatsapp/templates', {
+      headers: buildApiHeaders(token),
+    });
+    const data = (await res.json()) as {
+      configured?: boolean;
+      wabaId?: string | null;
+      templates?: WhatsAppTemplate[];
+      warning?: string;
+      error?: string;
+    };
+    if (!res.ok) {
+      return {
+        configured: true,
+        wabaId: null,
+        templates: [],
+        error: data.error || 'No se pudieron consultar las plantillas de WhatsApp.',
+      };
+    }
+    return {
+      configured: Boolean(data.configured),
+      wabaId: data.wabaId ?? null,
+      templates: Array.isArray(data.templates) ? data.templates : [],
+      warning: data.warning,
+    };
+  } catch {
+    return {
+      configured: true,
+      wabaId: null,
+      templates: [],
+      error: 'Error de red al consultar plantillas de WhatsApp.',
+    };
   }
 }
 
@@ -191,7 +322,7 @@ export async function fetchProtectedChannelMediaDataUrl(apiPath: string): Promis
   if (!token) return null;
   try {
     const res = await fetch(apiPath, {
-      headers: { Authorization: `Bearer ${token}` },
+      headers: buildApiHeaders(token),
     });
     if (!res.ok) return null;
     const blob = await res.blob();
@@ -210,6 +341,11 @@ export async function sendChannelApiReply(params: {
   channel: 'whatsapp' | 'instagram';
   recipient: string;
   message: string;
+  template?: {
+    name: string;
+    languageCode: string;
+    parameters?: string[];
+  };
   attachment?: {
     fileName: string;
     mimeType: string;
@@ -223,10 +359,7 @@ export async function sendChannelApiReply(params: {
   }
   const res = await fetch('/api/channels/reply', {
     method: 'POST',
-    headers: {
-      Authorization: `Bearer ${token}`,
-      'Content-Type': 'application/json',
-    },
+    headers: buildApiHeaders(token, { 'Content-Type': 'application/json' }),
     body: JSON.stringify(params),
   });
   const data = (await res.json()) as {
@@ -247,6 +380,7 @@ export async function sendChannelApiReply(params: {
 
 export function subscribeIncomingWebhookStream(
   onMessage: (msg: IncomingWebhookMessage) => void,
+  onStatus?: (status: IncomingWebhookStatus) => void,
 ): () => void {
   let stopped = false;
   let controller: AbortController | null = null;
@@ -263,7 +397,7 @@ export function subscribeIncomingWebhookStream(
     controller = new AbortController();
     try {
       const res = await fetch('/api/channels/stream', {
-        headers: { Authorization: `Bearer ${token}` },
+        headers: buildApiHeaders(token),
         signal: controller.signal,
       });
       if (!res.ok || !res.body) {
@@ -296,6 +430,13 @@ export function subscribeIncomingWebhookStream(
             try {
               const parsed = JSON.parse(dataLines.join('\n')) as IncomingWebhookMessage;
               if (parsed?.externalId) onMessage(parsed);
+            } catch {
+              // ignore malformed SSE chunk
+            }
+          } else if (eventName === 'message_status' && dataLines.length > 0 && onStatus) {
+            try {
+              const parsed = JSON.parse(dataLines.join('\n')) as IncomingWebhookStatus;
+              if (parsed?.rawId && parsed?.status) onStatus(parsed);
             } catch {
               // ignore malformed SSE chunk
             }

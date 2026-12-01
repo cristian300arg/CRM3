@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import {
   BookmarkPlus,
+  Columns3,
   ExternalLink,
   Instagram,
   Layers,
+  List,
   LoaderCircle,
   Mail,
   MessageCircle,
@@ -46,6 +48,7 @@ import {
   MessageItemCard,
   type DisplayAttachment,
 } from './MessageItemCard';
+import { UnifiedInbox } from './UnifiedInbox';
 
 function localDateTime(val?: string | null): string {
   const d = val ? new Date(val) : new Date();
@@ -85,6 +88,9 @@ export function ChannelHub({ mode = 'all' }: { mode?: 'all' | 'mails' }) {
   const [showConfig, setShowConfig] = useState(
     !myChannels.whatsapp && !myChannels.instagram,
   );
+
+  // View switcher for Unified Inbox vs Classic Timeline (when mode === 'all')
+  const [inboxView, setInboxView] = useState<'unified' | 'timeline'>('unified');
 
   // Channel & filters
   const [channelFilter, setChannelFilter] = useState<'all' | Channel>(
@@ -282,12 +288,12 @@ export function ChannelHub({ mode = 'all' }: { mode?: 'all' | 'mails' }) {
     return myChannels.instagram ? `@${myChannels.instagram.replace(/^@/, '')}` : '';
   }
 
-  function openNewMessageModal(defaultChannel?: Channel) {
+  function openNewMessageModal(defaultChannel?: Channel, defaultEntityKey?: string) {
     const ch = defaultChannel ?? (channelFilter === 'all' ? 'whatsapp' : channelFilter);
     setRegChannel(ch);
     const firstBrand = data.brands[0]?.id ? `b:${data.brands[0].id}` : '';
     const firstInvestor = data.investors[0]?.id ? `i:${data.investors[0].id}` : '';
-    const entity = firstBrand || firstInvestor;
+    const entity = defaultEntityKey || firstBrand || firstInvestor;
     setRegEntity(entity);
     setRegArea(entity.startsWith('i:') ? 'ventas' : myChannels.defaultArea);
     setRegSenderAccount(defaultSenderForChannel(ch));
@@ -619,12 +625,26 @@ export function ChannelHub({ mode = 'all' }: { mode?: 'all' | 'mails' }) {
   return (
     <>
       <PageTitle
-        eyebrow={isMailsMode ? 'MAILS Y GMAIL EN VIVO' : 'CANALES CONECTADOS'}
-        title={isMailsMode ? 'Mails (Gmail)' : 'Canales'}
+        eyebrow={
+          isMailsMode
+            ? 'MAILS Y GMAIL EN VIVO'
+            : inboxView === 'unified'
+              ? 'BANDEJA UNIFICADA · ETAPA 2'
+              : 'CANALES CONECTADOS'
+        }
+        title={
+          isMailsMode
+            ? 'Mails (Gmail)'
+            : inboxView === 'unified'
+              ? 'Bandeja de entrada unificada'
+              : 'Canales'
+        }
         description={
           isMailsMode
             ? 'Bandeja de correo Gmail en vivo, historial de correos del CRM, envíos con adjuntos y vinculación a fichas.'
-            : 'Elegí un canal para ver y responder mensajes de WhatsApp, Instagram y Gmail en un solo lugar.'
+            : inboxView === 'unified'
+              ? 'Administrá WhatsApp Business, Instagram Direct y Correo electrónico desde una única interfaz conectada a tus fichas, notas internas y actividades.'
+              : 'Elegí un canal para ver y responder mensajes de WhatsApp, Instagram y Gmail en un solo lugar.'
         }
         actions={
           <div className="flex flex-wrap gap-2">
@@ -704,6 +724,34 @@ export function ChannelHub({ mode = 'all' }: { mode?: 'all' | 'mails' }) {
           )}
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          {!isMailsMode && (
+            <div className="inline-flex rounded-md border border-border bg-card p-0.5">
+              <button
+                type="button"
+                onClick={() => setInboxView('unified')}
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded text-xs font-semibold transition-colors ${
+                  inboxView === 'unified'
+                    ? 'bg-primary text-primary-foreground'
+                    : 'text-muted-foreground hover:text-foreground'
+                }`}
+              >
+                <Columns3 size={13} />
+                Bandeja unificada
+              </button>
+              <button
+                type="button"
+                onClick={() => setInboxView('timeline')}
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded text-xs font-semibold transition-colors ${
+                  inboxView === 'timeline'
+                    ? 'bg-primary text-primary-foreground'
+                    : 'text-muted-foreground hover:text-foreground'
+                }`}
+              >
+                <List size={13} />
+                Vista clásica
+              </button>
+            </div>
+          )}
           {!gmailToken && (
             <Button size="sm" variant="outline" onClick={() => void connectGmail()}>
               Activar Google en esta pestaña
@@ -755,6 +803,65 @@ export function ChannelHub({ mode = 'all' }: { mode?: 'all' | 'mails' }) {
         </div>
       )}
 
+      {/* Configuración rápida de mis cuentas (colapsable) */}
+      {showConfig && (
+        <form onSubmit={savePersonalChannels} className="panel p-5 mb-5">
+          <h2 className="font-semibold text-sm mb-3">Configurar mis cuentas personales</h2>
+          <div className="grid sm:grid-cols-2 lg:grid-cols-[1fr_1fr_180px_auto] gap-3 items-end">
+            <div>
+              <label className="field-label" htmlFor="hub-wa">
+                Mi WhatsApp Business
+              </label>
+              <input
+                id="hub-wa"
+                className="field"
+                value={waInput}
+                onChange={(e) => setWaInput(e.target.value)}
+                placeholder="+54 9 11 1234-5678"
+              />
+            </div>
+            <div>
+              <label className="field-label" htmlFor="hub-ig">
+                Mi usuario de Instagram
+              </label>
+              <input
+                id="hub-ig"
+                className="field"
+                value={igInput}
+                onChange={(e) => setIgInput(e.target.value)}
+                placeholder="@usuario.belira"
+              />
+            </div>
+            <div>
+              <label className="field-label" htmlFor="hub-area">
+                Mi sector principal
+              </label>
+              <select
+                id="hub-area"
+                className="field"
+                value={areaInput}
+                onChange={(e) => setAreaInput(e.target.value as CrmArea)}
+              >
+                <option value="formato">Formato</option>
+                <option value="ventas">Ventas</option>
+              </select>
+            </div>
+            <Button type="submit" disabled={saving}>
+              {saving ? <LoaderCircle size={15} className="animate-spin" /> : <Save size={15} />}
+              Guardar
+            </Button>
+          </div>
+        </form>
+      )}
+
+      {!isMailsMode && inboxView === 'unified' ? (
+        <UnifiedInbox
+          onNewMessageModal={openNewMessageModal}
+          onEditMessageModal={openEditMessageModal}
+          onDeleteMessageModal={(msg) => setRemovingMsg(msg)}
+        />
+      ) : (
+        <>
       {/* Opciones de canales interactivas */}
       {!isMailsMode && (
       <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3 mb-5">
@@ -957,57 +1064,6 @@ export function ChannelHub({ mode = 'all' }: { mode?: 'all' | 'mails' }) {
           </div>
         </div>
       </div>
-      )}
-
-      {/* Configuración rápida de mis cuentas (colapsable) */}
-      {showConfig && (
-        <form onSubmit={savePersonalChannels} className="panel p-5 mb-5">
-          <h2 className="font-semibold text-sm mb-3">Configurar mis cuentas personales</h2>
-          <div className="grid sm:grid-cols-2 lg:grid-cols-[1fr_1fr_180px_auto] gap-3 items-end">
-            <div>
-              <label className="field-label" htmlFor="hub-wa">
-                Mi WhatsApp Business
-              </label>
-              <input
-                id="hub-wa"
-                className="field"
-                value={waInput}
-                onChange={(e) => setWaInput(e.target.value)}
-                placeholder="+54 9 11 1234-5678"
-              />
-            </div>
-            <div>
-              <label className="field-label" htmlFor="hub-ig">
-                Mi usuario de Instagram
-              </label>
-              <input
-                id="hub-ig"
-                className="field"
-                value={igInput}
-                onChange={(e) => setIgInput(e.target.value)}
-                placeholder="@usuario.belira"
-              />
-            </div>
-            <div>
-              <label className="field-label" htmlFor="hub-area">
-                Mi sector principal
-              </label>
-              <select
-                id="hub-area"
-                className="field"
-                value={areaInput}
-                onChange={(e) => setAreaInput(e.target.value as CrmArea)}
-              >
-                <option value="formato">Formato</option>
-                <option value="ventas">Ventas</option>
-              </select>
-            </div>
-            <Button type="submit" disabled={saving}>
-              {saving ? <LoaderCircle size={15} className="animate-spin" /> : <Save size={15} />}
-              Guardar
-            </Button>
-          </div>
-        </form>
       )}
 
       {/* Sub-barra de fuente en Correo (Gmail) */}
@@ -1421,6 +1477,9 @@ export function ChannelHub({ mode = 'all' }: { mode?: 'all' | 'mails' }) {
                     messageType={m.message_type}
                     legacyAttachmentName={m.attachment_name}
                     attachments={attachments}
+                    deliveryStatus={m.delivery_status}
+                    deliveryError={m.delivery_error}
+                    templateName={m.template_name}
                     entityLinks={
                       <>
                         {brand && (
@@ -1491,6 +1550,8 @@ export function ChannelHub({ mode = 'all' }: { mode?: 'all' | 'mails' }) {
             <Pager page={page} count={enrichedMessages.length} onChange={setPage} />
           </div>
         </div>
+      )}
+        </>
       )}
 
       {/* Modal: Registrar / Editar mensaje con texto, imagen, audio u otro archivo */}

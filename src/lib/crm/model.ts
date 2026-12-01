@@ -10,6 +10,57 @@ export function isBootstrapAdminEmail(email?: string | null): boolean {
   return (BOOTSTRAP_ADMIN_EMAILS as readonly string[]).includes(normalized);
 }
 
+export const DEFAULT_ORGANIZATION_ID = 'org_300_argentina';
+export const DEFAULT_ORGANIZATION_NAME = '300 Argentina · BELIRA';
+export const DEFAULT_ORGANIZATION_SLUG = '300-argentina';
+
+export type OrganizationPlan = 'starter' | 'pro' | 'enterprise';
+export type OrganizationStatus = 'active' | 'suspended';
+export type MembershipRole = 'owner' | 'admin' | 'invitado';
+
+export interface OrganizationSummary {
+  id: string;
+  name: string;
+  slug: string;
+  sector?: string;
+  plan: OrganizationPlan;
+  status: OrganizationStatus;
+  timezone?: string;
+  role: MembershipRole;
+  maxUsers: number;
+  ownerUid?: string;
+  ownerEmail?: string;
+}
+
+export const organizationPlanLabels: Record<OrganizationPlan, string> = {
+  starter: 'Starter',
+  pro: 'Pro',
+  enterprise: 'Enterprise',
+};
+
+export const organizationPlanDefaultLimits: Record<OrganizationPlan, number> = {
+  starter: 5,
+  pro: 25,
+  enterprise: 250,
+};
+
+export const membershipRoleLabels: Record<MembershipRole, string> = {
+  owner: 'Propietario',
+  admin: 'Administrador',
+  invitado: 'Operador',
+};
+
+export function slugifyOrganizationName(name: string): string {
+  const base = name
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 60);
+  return base || 'espacio-belira';
+}
+
 export const brandStages = [
   'Nueva candidata',
   'Pendiente de investigar',
@@ -92,6 +143,17 @@ export const tables = [
   'audit_logs',
   'profiles',
   'authorized_users',
+  'document_folders',
+  'documents',
+  'document_versions',
+  'document_chunks',
+  'document_logs',
+  'automation_rules',
+  'automation_alerts',
+  'backup_schedules',
+  'backup_runs',
+  'organizations',
+  'memberships',
 ] as const;
 
 export type Table = (typeof tables)[number];
@@ -101,6 +163,173 @@ export type UserRole = 'admin' | 'invitado';
 export type MediaKind = 'image' | 'audio' | 'video' | 'file';
 export type MessageType = 'text' | 'image' | 'audio' | 'video' | 'file' | 'mixed';
 export type OpportunityOutcome = 'Abierta' | 'Ganada' | 'Perdida';
+export type DeliveryStatus = 'pending' | 'sent' | 'delivered' | 'read' | 'failed';
+export interface NotificationPreferences {
+  soundEnabled: boolean;
+  desktopEnabled: boolean;
+  notifyMessages: boolean;
+  notifyReminders: boolean;
+  notifyAutomations: boolean;
+}
+export const DEFAULT_NOTIFICATION_PREFS: NotificationPreferences = {
+  soundEnabled: true,
+  desktopEnabled: false,
+  notifyMessages: true,
+  notifyReminders: true,
+  notifyAutomations: true,
+};
+export type ConversationStatus = 'pendiente' | 'en_gestion' | 'respondido' | 'cerrado';
+export type DocumentFolderScope = 'general' | 'brand' | 'investor' | 'contact' | 'project';
+export type DocumentAccessMode = 'workspace' | 'restricted' | 'private';
+export type DocumentStorageProvider = 'firebase_storage' | 'firestore_chunks';
+export type BackupFrequency = 'daily' | 'weekly' | 'monthly';
+export type BackupTriggerMode = 'manual' | 'scheduled' | 'api_export';
+export type DocumentLogAction =
+  | 'UPLOAD'
+  | 'NEW_VERSION'
+  | 'UPDATE'
+  | 'PERMISSIONS'
+  | 'DOWNLOAD'
+  | 'PREVIEW'
+  | 'RESTORE_VERSION'
+  | 'ARCHIVE'
+  | 'RESTORE_DOC'
+  | 'DELETE';
+
+export const documentCategories = [
+  'Contrato',
+  'Manual de Franquicia',
+  'Presentación',
+  'Legal / Societario',
+  'Financiero',
+  'Marketing',
+  'Comprobante',
+  'Proyecto / Obra',
+  'Otro',
+] as const;
+
+export const documentAccessLabels: Record<DocumentAccessMode, string> = {
+  workspace: 'Todo el equipo',
+  restricted: 'Compartido específico',
+  private: 'Solo creador y admin',
+};
+
+export const documentFolderScopeLabels: Record<DocumentFolderScope, string> = {
+  general: 'General',
+  brand: 'Marcas',
+  investor: 'Inversores',
+  contact: 'Contactos',
+  project: 'Proyectos',
+};
+
+export const conversationStatuses: readonly ConversationStatus[] = [
+  'pendiente',
+  'en_gestion',
+  'respondido',
+  'cerrado',
+] as const;
+
+export const conversationStatusLabels: Record<ConversationStatus, string> = {
+  pendiente: 'Pendiente',
+  en_gestion: 'En gestión',
+  respondido: 'Respondido',
+  cerrado: 'Cerrado',
+};
+
+export type AutomationTriggerType =
+  | 'follow_up_reminder'
+  | 'unanswered_contact'
+  | 'upcoming_meeting'
+  | 'new_message'
+  | 'lead_assignment'
+  | 'opportunity_stage_change'
+  | 'overdue_task'
+  | 'inactive_contact';
+
+export type AutomationEntityScope =
+  | 'all'
+  | 'brands'
+  | 'investors'
+  | 'opportunities'
+  | 'conversations'
+  | 'tasks'
+  | 'meetings';
+
+export type AutomationActionType =
+  | 'notify_and_alert'
+  | 'create_task'
+  | 'assign_owner'
+  | 'notify_and_create_task';
+
+export type AutomationAssignmentMode = 'fixed' | 'round_robin' | 'entity_owner';
+export type AutomationSeverity = 'info' | 'warning' | 'urgent';
+export type AutomationAlertStatus = 'active' | 'acknowledged' | 'resolved' | 'dismissed';
+export type AutomationEntityKind =
+  | 'brand'
+  | 'investor'
+  | 'opportunity'
+  | 'conversation'
+  | 'task'
+  | 'meeting'
+  | 'system';
+
+export const automationTriggerLabels: Record<AutomationTriggerType, string> = {
+  follow_up_reminder: 'Recordatorio automático de seguimiento',
+  unanswered_contact: 'Alerta de contacto sin respuesta',
+  upcoming_meeting: 'Aviso de reunión próxima',
+  new_message: 'Notificación de nuevo mensaje',
+  lead_assignment: 'Asignación automática de leads',
+  opportunity_stage_change: 'Cambio de estado en oportunidad',
+  overdue_task: 'Seguimiento de tareas vencidas',
+  inactive_contact: 'Contacto sin actividad reciente',
+};
+
+export const automationTriggerDescriptions: Record<AutomationTriggerType, string> = {
+  follow_up_reminder: 'Avisa y/o agenda tarea cuando un lead o marca activa no tiene seguimiento programado luego del tiempo definido.',
+  unanswered_contact: 'Detecta conversaciones cuyo último mensaje fue del contacto y superó el tiempo límite sin respuesta del equipo.',
+  upcoming_meeting: 'Genera un aviso anticipado antes de que comience una reunión pendiente en la agenda.',
+  new_message: 'Registra alerta inmediata y notificación ante cada nuevo mensaje entrante por WhatsApp, Instagram o Gmail.',
+  lead_assignment: 'Asigna automáticamente un responsable a leads nuevos sin asesor (fijo o rotativo entre el equipo).',
+  opportunity_stage_change: 'Notifica cambios de etapa o cierre (Ganada/Perdida) en el pipeline comercial y crea el próximo paso.',
+  overdue_task: 'Alerta sobre tareas pendientes o en curso cuya fecha de vencimiento ya fue superada.',
+  inactive_contact: 'Detecta leads o marcas activas que llevan determinados días sin llamadas, mensajes, notas ni reuniones.',
+};
+
+export const automationScopeLabels: Record<AutomationEntityScope, string> = {
+  all: 'Todo el CRM',
+  brands: 'Marcas',
+  investors: 'Contactos y Leads',
+  opportunities: 'Oportunidades',
+  conversations: 'Conversaciones',
+  tasks: 'Tareas',
+  meetings: 'Reuniones',
+};
+
+export const automationActionLabels: Record<AutomationActionType, string> = {
+  notify_and_alert: 'Solo alerta y notificación',
+  create_task: 'Crear tarea automática',
+  assign_owner: 'Asignar responsable automáticamente',
+  notify_and_create_task: 'Alerta + crear tarea automática',
+};
+
+export const automationAssignmentLabels: Record<AutomationAssignmentMode, string> = {
+  fixed: 'Usuario específico',
+  round_robin: 'Rotación automática del equipo',
+  entity_owner: 'Responsable actual de la ficha',
+};
+
+export const automationAlertStatusLabels: Record<AutomationAlertStatus, string> = {
+  active: 'Activa',
+  acknowledged: 'Vista',
+  resolved: 'Resuelta',
+  dismissed: 'Descartada',
+};
+
+export const automationSeverityLabels: Record<AutomationSeverity, string> = {
+  info: 'Informativa',
+  warning: 'Atención',
+  urgent: 'Urgente',
+};
 
 export type JsonValue =
   | string
@@ -114,6 +343,7 @@ export type Details = Record<string, string | number | boolean | null>;
 
 export type RecordData = {
   id: string;
+  organization_id?: string | null;
   name?: string;
   title?: string;
   sector?: string;
@@ -155,6 +385,9 @@ export type RecordData = {
   gmail_attachment_id?: string | null;
   area?: CrmArea | string;
   sender_account?: string;
+  delivery_status?: DeliveryStatus | null;
+  delivery_error?: string | null;
+  template_name?: string | null;
   due_at?: string;
   remind_at?: string | null;
   starts_at?: string;
@@ -192,11 +425,12 @@ export type RecordData = {
   phone?: string;
   display_name?: string;
   uid?: string;
-  role?: UserRole;
+  role?: UserRole | MembershipRole;
   default_area?: CrmArea;
   whatsapp_number?: string;
   instagram_handle?: string;
   avatar_url?: string | null;
+  notification_prefs?: NotificationPreferences;
   active?: boolean;
   added_by?: string;
   kind?: 'brand' | 'investor' | 'opportunity' | string;
@@ -208,6 +442,98 @@ export type RecordData = {
   actor_name?: string;
   before_data?: { [key: string]: JsonValue } | null;
   after_data?: { [key: string]: JsonValue } | null;
+  tags?: string[];
+  shared_with?: string[];
+  unread_count?: number;
+  read_by?: Record<string, string>;
+  last_message_at?: string | null;
+  last_message_preview?: string | null;
+  last_message_direction?: 'sent' | 'received' | null;
+  last_replied_by?: string | null;
+  last_replied_at?: string | null;
+  external_account?: string | null;
+  // Document Center fields
+  parent_folder_id?: string | null;
+  scope?: DocumentFolderScope | string;
+  project_name?: string | null;
+  category?: string;
+  folder_id?: string | null;
+  current_version?: number;
+  current_version_id?: string;
+  storage_provider?: DocumentStorageProvider | string;
+  checksum?: string | null;
+  access_mode?: DocumentAccessMode | string;
+  allow_team_edit?: boolean;
+  edit_uids?: string[];
+  retention_policy?: 'manual' | string;
+  archived?: boolean;
+  archived_at?: string | null;
+  archived_by?: string | null;
+  last_downloaded_by?: string | null;
+  last_downloaded_at?: string | null;
+  download_count?: number;
+  document_id?: string;
+  version_number?: number;
+  change_note?: string | null;
+  storage_path?: string | null;
+  storage_url?: string | null;
+  chunk_count?: number;
+  uploaded_by?: string | null;
+  doc_owner_uid?: string | null;
+  // Automations fields
+  trigger_type?: AutomationTriggerType | string;
+  enabled?: boolean;
+  entity_scope?: AutomationEntityScope | string;
+  delay_minutes?: number;
+  target_stage?: string | null;
+  target_channel?: string | null;
+  action_type?: AutomationActionType | string;
+  assignment_mode?: AutomationAssignmentMode | string;
+  task_title_template?: string;
+  task_priority?: 'Alta' | 'Media' | 'Baja' | string;
+  cooldown_hours?: number;
+  notify_toast?: boolean;
+  last_run_at?: string | null;
+  trigger_count?: number;
+  rule_id?: string;
+  rule_name?: string;
+  dedupe_key?: string;
+  message?: string;
+  severity?: AutomationSeverity | string;
+  entity_kind?: AutomationEntityKind | string;
+  entity_id?: string | null;
+  task_id?: string | null;
+  target_uid?: string | null;
+  action_taken?: string;
+  triggered_at?: string;
+  resolved_at?: string | null;
+  resolved_by?: string | null;
+  // Backup schedule & run fields (Etapa 6)
+  frequency?: BackupFrequency | string;
+  hour_utc?: number;
+  day_of_week?: number | null;
+  day_of_month?: number | null;
+  include_attachments?: boolean;
+  include_documents?: boolean;
+  auto_download?: boolean;
+  retention_days?: number;
+  last_run_by?: string | null;
+  next_due_at?: string | null;
+  trigger_mode?: BackupTriggerMode | string;
+  format?: 'zip' | 'json' | string;
+  scope_summary?: string;
+  total_records?: number;
+  file_size_bytes?: number;
+  checksum_sha256?: string;
+  collections_included?: string[];
+  // Multi-Tenant SaaS (Etapa 7)
+  slug?: string;
+  plan?: OrganizationPlan | string;
+  timezone?: string;
+  owner_uid?: string;
+  owner_email?: string;
+  max_users?: number;
+  invited_by?: string | null;
   member_emails?: string[];
   visible_to?: string[];
 };

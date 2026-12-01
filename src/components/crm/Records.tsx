@@ -205,7 +205,7 @@ export function Records({ kind }: { kind: 'brands' | 'investors' }) {
           <>
             {!showingTransferredBrands && (
               <>
-                {effectiveTable === 'investors' && data.investors.length > 0 && (
+                {access.isAdmin && effectiveTable === 'investors' && data.investors.length > 0 && (
                   <Button variant="outline" onClick={() => setClearOpen(true)}>
                     <Trash2 size={16} />
                     Vaciar leads

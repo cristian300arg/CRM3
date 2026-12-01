@@ -808,6 +808,9 @@ export function Communications({
                   messageType={m.message_type}
                   legacyAttachmentName={m.attachment_name}
                   attachments={attachments}
+                  deliveryStatus={m.delivery_status}
+                  deliveryError={m.delivery_error}
+                  templateName={m.template_name}
                   contactName={contact?.name ?? null}
                   entityLinks={
                     (linkedInvestor || linkedBrand) && (

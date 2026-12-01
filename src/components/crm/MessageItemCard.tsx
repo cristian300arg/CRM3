@@ -1,7 +1,11 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import {
+  AlertTriangle,
   ArrowDownLeft,
   ArrowUpRight,
+  Check,
+  CheckCheck,
+  Clock,
   Download,
   ExternalLink,
   FileText,
@@ -28,6 +32,7 @@ import {
   safeExternalUrl,
   type Channel,
   type CrmArea,
+  type DeliveryStatus,
   type MediaKind,
   type RecordData,
 } from '../../lib/crm/model';
@@ -52,7 +57,7 @@ function channelIcon(ch: Channel) {
   return <EmailChannelIcon size={18} />;
 }
 
-function AttachmentRenderer({
+export function AttachmentRenderer({
   att,
   onOpenImage,
 }: {
@@ -397,6 +402,9 @@ export function MessageItemCard({
   attachments,
   entityLinks,
   contactName,
+  deliveryStatus,
+  deliveryError,
+  templateName,
   actions,
 }: {
   channel: Channel;
@@ -413,6 +421,9 @@ export function MessageItemCard({
   attachments: DisplayAttachment[];
   entityLinks?: ReactNode;
   contactName?: string | null;
+  deliveryStatus?: DeliveryStatus | null;
+  deliveryError?: string | null;
+  templateName?: string | null;
   actions?: ReactNode;
 }) {
   const [lightbox, setLightbox] = useState<{ src: string; title: string } | null>(null);
@@ -455,6 +466,44 @@ export function MessageItemCard({
               {verifiedGmail && (
                 <span className="badge" data-tone="success">
                   Gmail verificado
+                </span>
+              )}
+
+              {templateName && (
+                <span className="badge">Plantilla: {templateName}</span>
+              )}
+
+              {sent && channel === 'whatsapp' && deliveryStatus && (
+                <span
+                  className="inline-flex items-center gap-1 text-[11px] font-medium"
+                  title={deliveryError || undefined}
+                >
+                  {deliveryStatus === 'read' ? (
+                    <span className="inline-flex items-center gap-1 text-sky-400">
+                      <CheckCheck size={13} />
+                      Leído
+                    </span>
+                  ) : deliveryStatus === 'delivered' ? (
+                    <span className="inline-flex items-center gap-1 text-emerald-400">
+                      <CheckCheck size={13} />
+                      Entregado
+                    </span>
+                  ) : deliveryStatus === 'failed' ? (
+                    <span className="inline-flex items-center gap-1 text-rose-400">
+                      <AlertTriangle size={12} />
+                      Fallido
+                    </span>
+                  ) : deliveryStatus === 'pending' ? (
+                    <span className="inline-flex items-center gap-1 text-muted-foreground">
+                      <Clock size={12} />
+                      Pendiente
+                    </span>
+                  ) : (
+                    <span className="inline-flex items-center gap-1 text-muted-foreground">
+                      <Check size={13} />
+                      Enviado
+                    </span>
+                  )}
                 </span>
               )}
 
