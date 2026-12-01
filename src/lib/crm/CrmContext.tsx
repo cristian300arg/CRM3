@@ -51,7 +51,8 @@ import {
   updateMyNotificationPreferences,
   type CrmSessionAccess,
 } from './db';
-import { buildBackupZip, type BackupZipResult } from './files';
+import { buildBackupZip, type BackupArchiveAsset, type BackupArchiveMissingAsset, type BackupZipResult } from './files';
+import { loadDocumentVersionBlob } from './docStorage';
 import { extractEmailAddress, fetchRecentGmailMessages, type GmailMessageSummary } from './gmail';
 import { classifyMediaKind, computeMessageType, type PendingAttachment } from './media';
 import {
@@ -1373,17 +1374,123 @@ export function CrmProvider({
           backup_runs: current.backup_runs,
         };
 
+        const archiveAssets: BackupArchiveAsset[] = [];
+        const missingArchiveAssets: BackupArchiveMissingAsset[] = [];
+
+        const safePathPart = (value: unknown, fallback: string) =>
+          String(value ?? fallback)
+            .trim()
+            .replace(/[^\w.\-() ]+/g, '_')
+            .replace(/\s+/g, '_')
+            .slice(0, 120) || fallback;
+
+        const dataUrlToBlob = (value: string): Blob | null => {
+          const match = value.match(/^data:([^;,]*)(;base64)?,([\s\S]*)$/i);
+          if (!match) return null;
+          const mimeType = match[1] || 'application/octet-stream';
+          if (match[2]) {
+            try {
+              const binary = atob(match[3]);
+              const bytes = new Uint8Array(binary.length);
+              for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+              return new Blob([bytes], { type: mimeType });
+            } catch {
+              return null;
+            }
+          }
+          try {
+            return new Blob([decodeURIComponent(match[3])], { type: mimeType });
+          } catch {
+            return null;
+          }
+        };
+
+        if (includeDocuments) {
+          const accessibleVersionIds = new Set(current.document_versions.map((version) => version.id));
+          const chunkRows = await listTable('document_chunks', access);
+          collections.document_chunks = chunkRows.filter((chunk) =>
+            accessibleVersionIds.has(String(chunk.version_id ?? '')),
+          );
+
+          for (const version of current.document_versions) {
+            const fileName = String(version.file_name || (version.id + '.bin'));
+            try {
+              const blob = await loadDocumentVersionBlob(version);
+              if (!blob.size) throw new Error('El archivo descargado está vacío.');
+              archiveAssets.push({
+                path: 'archivos/documentos/' + safePathPart(version.document_id, 'documento') + '/' + safePathPart(version.id, 'version') + '-' + safePathPart(fileName, 'archivo'),
+                blob,
+                source: 'document_version',
+                recordId: version.id,
+                fileName,
+                mimeType: version.mime_type || blob.type || 'application/octet-stream',
+              });
+            } catch (err) {
+              missingArchiveAssets.push({
+                source: 'document_version',
+                recordId: version.id,
+                fileName,
+                reason: err instanceof Error ? err.message : 'No se pudo recuperar el binario.',
+              });
+            }
+          }
+        }
+
+        if (includeAttachments) {
+          for (const attachment of current.message_attachments) {
+            const fileName = String(attachment.file_name || attachment.attachment_name || (attachment.id + '.bin'));
+            const dataUrl = typeof attachment.data_url === 'string' ? attachment.data_url : '';
+            if (dataUrl) {
+              const blob = dataUrlToBlob(dataUrl);
+              if (blob && blob.size > 0) {
+                archiveAssets.push({
+                  path: 'archivos/adjuntos-mensajes/' + safePathPart(attachment.message_id, 'mensaje') + '/' + safePathPart(attachment.id, 'adjunto') + '-' + safePathPart(fileName, 'archivo'),
+                  blob,
+                  source: 'message_attachment',
+                  recordId: attachment.id,
+                  fileName,
+                  mimeType: attachment.mime_type || blob.type || 'application/octet-stream',
+                });
+              } else {
+                missingArchiveAssets.push({
+                  source: 'message_attachment',
+                  recordId: attachment.id,
+                  fileName,
+                  reason: 'El contenido data_url no se pudo decodificar.',
+                });
+              }
+            } else if (attachment.external_url) {
+              missingArchiveAssets.push({
+                source: 'message_attachment',
+                recordId: attachment.id,
+                fileName,
+                reason: 'El adjunto solo tiene una URL externa; se conserva la URL en el JSON, pero no se descarga porque puede ser temporal o requerir autenticación.',
+              });
+            } else {
+              missingArchiveAssets.push({
+                source: 'message_attachment',
+                recordId: attachment.id,
+                fileName,
+                reason: 'El registro no contiene un binario incrustado ni una URL externa.',
+              });
+            }
+          }
+        }
+
         const zipTriggerMode = triggerMode === 'scheduled' ? 'scheduled' : 'manual';
         const result = await buildBackupZip(collections, {
           exportedBy: access.email,
           triggerMode: zipTriggerMode,
           organizationId: access.organizationId,
           organizationName: access.organizationName,
+          assets: archiveAssets,
+          missingAssets: missingArchiveAssets,
         });
 
         const scopeParts = ['CRM completo'];
         if (includeAttachments) scopeParts.push('Adjuntos');
-        if (includeDocuments) scopeParts.push('Documentos');
+        if (includeDocuments) scopeParts.push('Documentos y fragmentos');
+        scopeParts.push('Binarios: ' + result.assetsIncluded + ' incluidos, ' + result.assetsMissing + ' pendientes');
 
         await recordBackupRun(access, {
           triggerMode,
